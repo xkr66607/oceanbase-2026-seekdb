@@ -14,12 +14,11 @@
  * limitations under the License.
  */
 
-%expect 0
-%lex-param {void *YYLEX_PARAM}
 %define api.pure
 %parse-param {ParseResult *result}
 %name-prefix "obsql_mysql_yy"
 %locations
+%verbose
 %error-verbose
 %code requires {
 #include "parse_node.h"
@@ -38,8 +37,8 @@
 }
 
 %{
-#include "sql/parser/sql_parser_mysql_mode_lex.h"
-#include "sql/parser/sql_parser_base.h"
+#include "../../../src/sql/parser/sql_parser_mysql_mode_lex.h"
+#include "../../../src/sql/parser/sql_parser_base.h"
 
 #define GEN_EXPLAN_STMT(no_use, explain_stmt, explain_type, display_type, stmt, into_table, set_statement_id) \
   (void)(no_use); \
@@ -52,7 +51,8 @@
     malloc_terminal_node(display_node, result->malloc_pool_, display_type); \
   } \
   malloc_non_terminal_node(explain_stmt, result->malloc_pool_, T_EXPLAIN, 5, \
-                           type_node, display_node, into_table, set_statement_id, stmt);
+                           type_node, display_node, into_table, set_statement_id, stmt); \
+  explain_stmt->value_ = no_use == NULL ? 0 : no_use->value_;
 %}
 
 %destructor {destroy_tree($$);}<node>
@@ -483,6 +483,7 @@ END_P SET_VAR DELIMITER
 %type <node> alter_foreign_key_action
 %type <node> analyze_stmt for_all opt_indexed_hiddden opt_size_clause size_clause for_columns for_columns_list for_columns_item column_clause
 %type <node> optimize_stmt
+%type <node> dump_memory_stmt
 %type <node> create_savepoint_stmt rollback_savepoint_stmt release_savepoint_stmt
 %type <node> opt_qb_name opt_qb_name_list_with_quotes parallel_hint pq_set_hint_desc pq_subquery_hint_desc
 %type <node> get_format_unit
@@ -511,6 +512,8 @@ END_P SET_VAR DELIMITER
 %type <node> column_list_with_boost with_param_column_ref
 %type <node> es_sql_opt
 %type <node> hybrid_search_expr hybrid_search_param
+%type <node> file_table_expr
+%type <node> file_copy_stmt file_copy_options file_copy_option file_copy_source
 %type <node> vector_similarity_expr vector_similarity_metric
 %type <node> algorithm_opt lock_opt
 %type <node> flush_privileges_stmt opt_flush_privileges_scope
@@ -556,6 +559,7 @@ opt_end_p:
 /* only preparable statement will set question mark size */
 stmt:
     select_stmt             { $$ = $1; question_mark_issue($$, result); }
+  | file_copy_stmt          { $$ = $1; question_mark_issue($$, result); }
   | insert_stmt             { $$ = $1; question_mark_issue($$, result); }
   | create_table_stmt       {
     $$ = $1;
@@ -649,6 +653,7 @@ stmt:
   | load_data_stmt          { $$ = $1; check_question_mark($$, result); }
   | optimize_stmt     { $$ = $1; check_question_mark($$, result); }
   | flush_privileges_stmt { $$ = $1; check_question_mark($$, result); }
+  | dump_memory_stmt  { $$ = $1; check_question_mark($$, result); }
   | get_diagnostics_stmt    { $$ = $1; question_mark_issue($$, result); }
   | pl_expr_stmt            { $$ = $1; question_mark_issue($$, result); }
   | method_opt
@@ -10847,6 +10852,63 @@ tbl_name
 {
   $$ = $1;
 }
+| file_table_expr
+{
+  $$ = $1;
+}
+;
+
+file_copy_stmt:
+NAME_OB file_copy_source TO STRING_VALUE '(' file_copy_options ')'
+{
+  if (strcasecmp($1->str_value_, "copy") != 0) { yyerror(&@1, result, "expected COPY"); YYERROR; }
+  $$ = $2;
+  ParseNode *options = NULL;
+  merge_nodes(options, result, T_EXPR_LIST, $6);
+  malloc_non_terminal_node($$->children_[PARSE_SELECT_INTO_EXTRA], result->malloc_pool_, T_INTO_OUTFILE, 2, $4, options);
+  $$->children_[PARSE_SELECT_INTO_EXTRA]->value_ = 1;
+  $$->is_tree_not_param_ = 1;
+}
+;
+file_copy_source:
+select_with_parens { $$ = $1; }
+| relation_factor
+{
+  malloc_select_node($$, result->malloc_pool_);
+  ParseNode *star = NULL, *project = NULL, *table = NULL, *asterisk = NULL;
+  malloc_terminal_node(asterisk, result->malloc_pool_, T_STAR);
+  malloc_non_terminal_node(star, result->malloc_pool_, T_COLUMN_REF, 3, NULL, NULL, asterisk);
+  malloc_non_terminal_node(project, result->malloc_pool_, T_PROJECT_STRING, 1, star);
+  malloc_non_terminal_node($$->children_[PARSE_SELECT_SELECT], result->malloc_pool_, T_PROJECT_LIST, 1, project);
+  malloc_non_terminal_node(table, result->malloc_pool_, T_ORG, 4, $1, NULL, NULL, NULL);
+  malloc_non_terminal_node($$->children_[PARSE_SELECT_FROM], result->malloc_pool_, T_TABLE_REFERENCES, 1, table);
+}
+;
+file_copy_options:
+file_copy_option { $$ = $1; }
+| file_copy_options ',' file_copy_option { malloc_non_terminal_node($$, result->malloc_pool_, T_LINK_NODE, 2, $1, $3); }
+;
+file_copy_option:
+relation_name signed_literal { malloc_non_terminal_node($$, result->malloc_pool_, T_OP_EQ, 2, $1, $2); }
+| relation_name relation_name { malloc_non_terminal_node($$, result->malloc_pool_, T_OP_EQ, 2, $1, $2); }
+| relation_name { malloc_non_terminal_node($$, result->malloc_pool_, T_OP_EQ, 2, $1, NULL); }
+;
+file_table_expr:
+NAME_OB '(' expr_list ')'
+{
+  malloc_non_terminal_node($$, result->malloc_pool_, T_TABLE_COLLECTION_EXPRESSION, 4, $1, $3, NULL, NULL);
+  $$->is_tree_not_param_ = 1;
+}
+| NAME_OB '(' expr_list ')' relation_name
+{
+  malloc_non_terminal_node($$, result->malloc_pool_, T_TABLE_COLLECTION_EXPRESSION, 4, $1, $3, NULL, $5);
+  $$->is_tree_not_param_ = 1;
+}
+| NAME_OB '(' expr_list ')' AS relation_name
+{
+  malloc_non_terminal_node($$, result->malloc_pool_, T_TABLE_COLLECTION_EXPRESSION, 4, $1, $3, NULL, $6);
+  $$->is_tree_not_param_ = 1;
+}
 ;
 
 tbl_name:
@@ -12305,8 +12367,8 @@ explain_or_desc relation_factor opt_desc_column_option
 
 explain_or_desc:
 EXPLAIN {$$ = NULL;}
-| DESCRIBE {$$ = NULL;}
-| DESC  {$$ = NULL;}
+| DESCRIBE {malloc_terminal_node($$, result->malloc_pool_, T_INT); $$->value_ = 2;}
+| DESC  {malloc_terminal_node($$, result->malloc_pool_, T_INT); $$->value_ = 2;}
 ;
 
 explainable_stmt:
@@ -15357,6 +15419,43 @@ OPTIMIZE TABLE table_list
   malloc_non_terminal_node($$, result->malloc_pool_, T_OPTIMIZE_TABLE, 1, tables);
 }
 
+dump_memory_stmt:
+DUMP ENTITY ALL
+{
+  malloc_terminal_node($$, result->malloc_pool_, T_TEMPORARY);
+  $$->value_ = 0;
+  malloc_non_terminal_node($$, result->malloc_pool_, T_DUMP_MEMORY, 1, $$);
+}
+|
+DUMP ENTITY P_ENTITY COMP_EQ STRING_VALUE ',' SLOT_IDX COMP_EQ INTNUM
+{
+  malloc_non_terminal_node($$, result->malloc_pool_, T_TEMPORARY, 2, $5, $9);
+  $$->value_ = 1;
+  malloc_non_terminal_node($$, result->malloc_pool_, T_DUMP_MEMORY, 1, $$);
+}
+|
+DUMP CHUNK ALL
+{
+  malloc_terminal_node($$, result->malloc_pool_, T_TEMPORARY);
+  $$->value_ = 2;
+  malloc_non_terminal_node($$, result->malloc_pool_, T_DUMP_MEMORY, 1, $$);
+}
+|
+DUMP CHUNK CTX_ID COMP_EQ relation_name_or_string
+{
+  malloc_non_terminal_node($$, result->malloc_pool_, T_TEMPORARY, 1, $5);
+  $$->value_ = 3;
+  malloc_non_terminal_node($$, result->malloc_pool_, T_DUMP_MEMORY, 1, $$);
+}
+|
+DUMP CHUNK P_CHUNK COMP_EQ STRING_VALUE
+{
+  malloc_non_terminal_node($$, result->malloc_pool_, T_TEMPORARY, 1, $5);
+  $$->value_ = 4;
+  malloc_non_terminal_node($$, result->malloc_pool_, T_DUMP_MEMORY, 1, $$);
+}
+
+
 /*****************************************************************************
  *
  *	ALTER SYSTEM grammar
@@ -15439,6 +15538,12 @@ alter_with_opt_hint SYSTEM MINOR FREEZE opt_tablet_id
   malloc_terminal_node(type, result->malloc_pool_, T_INT);
   type->value_ = 2;
   malloc_non_terminal_node($$, result->malloc_pool_, T_FREEZE, 3, type, NULL, $5);
+}
+|
+alter_with_opt_hint SYSTEM REFRESH MEMORY STAT
+{
+  (void)($1);
+  malloc_non_terminal_node($$, result->malloc_pool_, T_REFRESH_MEMORY_STAT, 1, NULL);
 }
 |
 alter_with_opt_hint SYSTEM SWITCHOVER TO STANDBY

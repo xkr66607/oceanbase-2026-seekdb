@@ -20,6 +20,8 @@
 #include <memory>
 
 #include "ob_select_into_op.h"
+#include "sql/engine/basic/file_sql_bridge.h"
+#include "sql/engine/basic/file_csv_writer.h"
 #include "sql/engine/cmd/ob_variable_set_executor.h"
 #include "lib/charset/ob_charset_string_helper.h"
 #include "sql/engine/px/ob_px_sqc_handler.h"
@@ -35,6 +37,44 @@ namespace sql
 {
 
 OB_SERIALIZE_MEMBER(ObSelectIntoOpInput, task_id_, sqc_id_);
+
+int ObSelectIntoOp::execute_file_copy()
+{
+  int ret = OB_SUCCESS;
+  file_sql::Options options;
+  std::string root;
+  file_sql::CsvWriter writer;
+  if (!file_sql::decode(MY_SPEC.outfile_name_.get_string(), options)) return OB_INVALID_ARGUMENT;
+  OZ(file_sql::authorize(ctx_.get_my_session(), root));
+  if (OB_SUCC(ret) && !writer.open(options, root)) ret = file_sql::reader_error(writer.error);
+  std::vector<char> buffer(file_sql::Reader::MAX_RECORD);
+  std::vector<file_sql::Cell> row;
+  while (OB_SUCC(ret)) {
+    OZ(ctx_.check_status());
+    if (OB_SUCC(ret)) ret = child_->get_next_row();
+    if (OB_ITER_END == ret) {ret=OB_SUCCESS;break;}
+    if (OB_FAIL(ret)) break;
+    row.clear();
+    for (int64_t i=0; OB_SUCC(ret) && i<MY_SPEC.select_exprs_.count(); ++i) {
+      const ObExpr *expr=MY_SPEC.select_exprs_.at(i);
+      ObDatum *datum=nullptr;ObObj obj;
+      OZ(expr->eval(eval_ctx_, datum));
+      file_sql::Cell cell;
+      if (OB_SUCC(ret) && !datum->is_null()) {
+        cell.null=false;
+        OZ(datum->to_obj(obj, expr->obj_meta_));
+        int64_t pos=0;
+        OZ(obj.print_plain_str_literal(buffer.data(), buffer.size(), pos));
+        if (OB_SUCC(ret)) cell.text.assign(buffer.data(), pos);
+      }
+      row.push_back(std::move(cell));
+    }
+    if (OB_SUCC(ret) && !writer.write(row)) ret=file_sql::reader_error(writer.error);
+    clear_evaluated_flag();
+  }
+  if (OB_SUCC(ret) && !writer.commit()) ret=file_sql::reader_error(writer.error);
+  return ret;
+}
 OB_SERIALIZE_MEMBER((ObSelectIntoSpec, ObOpSpec), into_type_, user_vars_, outfile_name_,
     field_str_, line_str_, closed_cht_, is_optional_, select_exprs_, is_single_, max_file_size_,
     escaped_cht_, cs_type_, parallel_, buffer_size_, is_overwrite_,
@@ -43,6 +83,11 @@ OB_SERIALIZE_MEMBER((ObSelectIntoSpec, ObOpSpec), into_type_, user_vars_, outfil
 
 int ObSelectIntoOp::inner_open()
 {
+  file_sql::Options options;
+  if (MY_SPEC.outfile_name_.is_varchar() && file_sql::decode(MY_SPEC.outfile_name_.get_string(), options) && options.format == "copy") {
+    file_copy_done_ = true;
+    return execute_file_copy();
+  }
   int ret = OB_SUCCESS;
   ObSQLSessionInfo *session = NULL;
   if (OB_ISNULL(session = ctx_.get_my_session())) {
@@ -188,6 +233,7 @@ int ObSelectIntoOp::calc_outfile_path()
 }
 int ObSelectIntoOp::inner_get_next_row()
 {
+  if (file_copy_done_) return OB_ITER_END;
   int ret = 0 == top_limit_cnt_ ? OB_ITER_END : OB_SUCCESS;
   int64_t row_count = 0;
   const ObItemType into_type = MY_SPEC.into_type_;
@@ -236,6 +282,7 @@ int ObSelectIntoOp::inner_get_next_row()
 
 int ObSelectIntoOp::inner_get_next_batch(const int64_t max_row_cnt)
 {
+  if (file_copy_done_) { brs_.size_ = 0; brs_.end_ = true; return OB_SUCCESS; }
   int ret = OB_SUCCESS;
   const ObBatchRows *child_brs = NULL;
   int64_t batch_size = min(max_row_cnt, MY_SPEC.max_batch_size_);
