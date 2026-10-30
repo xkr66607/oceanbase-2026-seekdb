@@ -181,10 +181,12 @@ int ObExprAIEmbed::eval_ai_embed_batch(const ObExpr &expr, ObEvalCtx &ctx,
         continue;
       }
       batch_guard.set_batch_idx(i);
-      if (models.at(i)->is_null() || models.at(i)->get_string().empty()) {
+      if (models.at(i)->is_null()) {
         ret = OB_INVALID_ARGUMENT;
       } else if (inputs.at(i)->is_null()) {
         output.at(i)->set_null();
+      } else if (models.at(i)->get_string().empty()) {
+        ret = OB_INVALID_ARGUMENT;
       } else {
         int64_t dim = 0;
         ObString text;

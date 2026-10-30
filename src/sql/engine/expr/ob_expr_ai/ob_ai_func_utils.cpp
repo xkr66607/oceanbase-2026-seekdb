@@ -2015,7 +2015,9 @@ int ObAIFuncPromptObjectUtils::replace_all_args_in_template(ObIAllocator &alloca
                 LOG_USER_ERROR(OB_INVALID_ARGUMENT, "ai_prompt: invalid placeholder index");
               } else {
                 const ObString arg_text = arg_texts.at(arg_index);
-                MEMCPY(result_buf + result_pos, arg_text.ptr(), arg_text.length());
+                if (!arg_text.empty()) {
+                  MEMCPY(result_buf + result_pos, arg_text.ptr(), arg_text.length());
+                }
                 result_pos += arg_text.length();
                 pos = next_pos;
               }

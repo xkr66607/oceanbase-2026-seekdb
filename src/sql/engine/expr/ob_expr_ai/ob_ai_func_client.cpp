@@ -33,57 +33,7 @@ ObAIFuncClient::ObAIFuncClient()
   timeout_sec_ = 60; // default timeout 1 minute
 }
 
-#ifdef __EMSCRIPTEN__
-// Browser callers supply vectors. A native libcurl client cannot use the
-// browser's HTTP transport; reject requests before accepting work or ownership.
-ObAIFuncClient::~ObAIFuncClient() = default;
 
-void ObAIFuncClient::clean_up()
-{
-  curl_handles_.reset();
-  response_buffers_.reset();
-  is_finished_.store(true);
-}
-
-void ObAIFuncClient::reset()
-{
-  clean_up();
-}
-
-int ObAIFuncClient::init(common::ObIAllocator &, const ObString &, ObArray<ObString> &)
-{
-  return OB_NOT_SUPPORTED;
-}
-
-int ObAIFuncClient::send_post(common::ObIAllocator &, const ObString &,
-                            ObArray<ObString> &, ObJsonObject *, ObJsonObject *&)
-{
-  return OB_NOT_SUPPORTED;
-}
-
-int ObAIFuncClient::send_post_batch(common::ObIAllocator &, const ObString &,
-                                  ObArray<ObString> &, ObArray<ObJsonObject *> &,
-                                  ObArray<ObJsonObject *> &)
-{
-  return OB_NOT_SUPPORTED;
-}
-
-int ObAIFuncClient::send_post_batch_no_wait(ObArray<ObJsonObject *> &)
-{
-  return OB_NOT_SUPPORTED;
-}
-
-bool ObAIFuncClient::check_batch_finished()
-{
-  // No request can be accepted by this backend. Result retrieval reports why.
-  return true;
-}
-
-int ObAIFuncClient::get_batch_result(ObArray<ObJsonObject *> &)
-{
-  return OB_NOT_SUPPORTED;
-}
-#else
 void ObAIFuncClient::reset() 
 {
   clean_up();
@@ -449,8 +399,6 @@ int ObAIFuncClient::init_easy_handle(CURL *curl, ObJsonObject *body, ObStringBuf
   if (OB_ISNULL(body) || OB_ISNULL(curl)) {
     ret = OB_INVALID_ARGUMENT;
   } else if (OB_FAIL(body->print(j_buf, false))) {
-  } else if (OB_ISNULL(curl)) {
-    ret = OB_INVALID_ARGUMENT;
   }
   ObString body_str = j_buf.string();
   CURLcode res;
@@ -542,7 +490,7 @@ bool ObAIFuncClient::is_timeout()
 {
   return ObTimeUtility::current_time() > abs_timeout_ts_;
 }
-#endif
+
 
 } // namespace common
 } // namespace oceanbase

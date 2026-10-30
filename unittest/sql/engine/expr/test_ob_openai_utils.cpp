@@ -16,9 +16,33 @@
 
 
 #include <gtest/gtest.h>
+#include <limits>
 #include "sql/engine/expr/ob_expr_ai/ob_ai_func_utils.h"
+#include "share/ai_service/ob_ai_service_struct.h"
 
 using namespace oceanbase::common;
+
+TEST(AIEndpointTest, empty_key_is_allowed_only_for_ollama) {
+  oceanbase::share::ObAiModelEndpointInfo endpoint;
+  ObArenaAllocator allocator;
+  ObJsonObject *params = nullptr;
+  ObString input(R"({"ai_model_name":"arbitrary_model","url":"http://localhost:11434/api/generate",
+                     "access_key":"","provider":"ollama"})");
+  ASSERT_EQ(OB_SUCCESS, ObAIFuncJsonUtils::get_json_object_form_str(allocator, input, params));
+  ASSERT_EQ(OB_SUCCESS, endpoint.parse_from_json_base(allocator, ObString("local_endpoint"), *params));
+  ObString key;
+  for (const char *delta : {R"({"provider":"ollama"})", R"({"provider":"Ollama"})", R"({"provider":"OLLAMA"})"}) {
+    input = ObString(delta);
+    ASSERT_EQ(OB_SUCCESS, ObAIFuncJsonUtils::get_json_object_form_str(allocator, input, params));
+    ASSERT_EQ(OB_SUCCESS, endpoint.merge_delta_endpoint(allocator, *params));
+    EXPECT_EQ(OB_SUCCESS, endpoint.check_valid());
+    EXPECT_EQ(OB_SUCCESS, endpoint.get_unencrypted_access_key(allocator, key));
+    EXPECT_TRUE(key.empty());
+  }
+  input = R"({"provider":"openai"})";
+  ASSERT_EQ(OB_SUCCESS, ObAIFuncJsonUtils::get_json_object_form_str(allocator, input, params));
+  EXPECT_NE(OB_SUCCESS, endpoint.merge_delta_endpoint(allocator, *params));
+}
 
 class AIResponseTest : public ::testing::Test {
 protected:
@@ -69,6 +93,22 @@ TEST_F(AIResponseTest, rejects_malformed_embeddings) {
     ObIJsonBase *result = nullptr;
     EXPECT_NE(OB_SUCCESS, provider.parse_output(allocator, object(text), result));
     EXPECT_EQ(nullptr, result);
+  }
+}
+
+TEST_F(AIResponseTest, rejects_nonfinite_embedding_elements) {
+  for (double value : {std::numeric_limits<double>::infinity(),
+                       -std::numeric_limits<double>::infinity(),
+                       std::numeric_limits<double>::quiet_NaN()}) {
+    ObJsonArray *vectors = nullptr;
+    ObJsonArray *vector = nullptr;
+    ASSERT_EQ(OB_SUCCESS, ObAIFuncJsonUtils::get_json_array(allocator, vectors));
+    ASSERT_EQ(OB_SUCCESS, ObAIFuncJsonUtils::get_json_array(allocator, vector));
+    ObJsonDouble *element = OB_NEWx(ObJsonDouble, &allocator, value);
+    ASSERT_NE(nullptr, element);
+    ASSERT_EQ(OB_SUCCESS, vector->append(element));
+    ASSERT_EQ(OB_SUCCESS, vectors->append(vector));
+    EXPECT_NE(OB_SUCCESS, ObAIFuncUtils::validate_embedding_result(vectors, 1, 1));
   }
 }
 
