@@ -28,6 +28,7 @@
 #include "sql/engine/expr/ob_expr_regexp_context.h"
 #include "sql/engine/expr/ob_json_param_type.h"
 #include "sql/parser/ob_parser_utils.h"
+#include "sql/engine/basic/file_sql_bridge.h"
 
 #include "sql/executor/ob_memory_tracker.h"
 namespace oceanbase
@@ -3104,7 +3105,35 @@ int ObSelectResolver::resolve_into_clause(const ParseNode *node)
     } else {
       new(into_item) ObSelectIntoItem();
       into_item->into_type_ = node->type_;
-      if (T_INTO_OUTFILE == node->type_) { // into outfile
+      if (T_INTO_OUTFILE == node->type_ && node->value_ == 1 && node->num_child_ == 2) {
+        std::string root;
+        file_sql::Options options;
+        options.format = "copy"; options.path = file_sql::node_text(node->children_[0]); options.header = false;
+        OZ(file_sql::authorize(session_info_, root));
+        const ParseNode *opts = node->children_[1];
+        for (int i=0; OB_SUCC(ret) && opts && i<opts->num_child_; ++i) {
+          const ParseNode *opt = opts->children_[i];
+          std::string key = file_sql::lower(file_sql::node_text(opt->children_[0]));
+          const ParseNode *val = opt->children_[1];
+          std::string text = file_sql::node_text(val);
+          if (key == "format" && file_sql::lower(text) == "csv") {}
+          else if (key == "header") options.header = !val || text == "true" || text == "1";
+          else if (key == "nullstr" && val && val->type_ == T_VARCHAR) options.nullstr = text;
+          else if ((key == "delimiter" || key == "delim" || key == "quote" || key == "escape") && text.size() == 1) {
+            if (key == "quote") options.quote=text[0]; else if (key == "escape") options.escape=text[0]; else options.delimiter=text[0];
+          } else ret = file_sql::reader_error("unsupported COPY option");
+        }
+        for (int64_t i=0; OB_SUCC(ret) && i<select_stmt->get_select_item_size(); ++i) {
+          const auto &name=select_stmt->get_select_item(i).alias_name_;
+          options.names.emplace_back(name.ptr(), name.length());
+        }
+        if (OB_SUCC(ret)) {
+          std::string encoded=file_sql::encode(options); ObString stored;
+          OZ(ob_write_string(*allocator_, ObString(encoded.size(), encoded.data()), stored));
+          into_item->outfile_name_.set_varchar(stored);
+          into_item->is_single_=true;
+        }
+      } else if (T_INTO_OUTFILE == node->type_) { // into outfile
         if (is_in_set_query()) {
           ret = OB_INAPPROPRIATE_INTO;
         } else if (node->num_child_ == 3 && NULL != node->children_[1]

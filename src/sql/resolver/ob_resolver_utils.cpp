@@ -17,6 +17,7 @@
 #define USING_LOG_PREFIX SQL_RESV
 
 #include "config_bridge.h"
+#include "sql/engine/basic/file_sql_bridge.h"
 #include "share/config/ob_config_helper.h"
 #include "sql/resolver/cmd/ob_load_data_stmt.h"
 
@@ -121,6 +122,15 @@ int ObResolverUtils::get_all_function_table_column_names(const TableItem &table_
                                                          ObIArray<ObString> &column_names)
 {
   int ret = OB_SUCCESS;
+  file_sql::Options file_options;
+  if (file_sql::descriptor(table_item.function_table_expr_, file_options)) {
+    for (const auto &column : file_options.names) {
+      ObString name;
+      OZ(ob_write_string(*params.allocator_, ObString(column.size(), column.data()), name));
+      OZ(column_names.push_back(name));
+    }
+    return ret;
+  }
   ObRawExpr *table_expr = NULL;
   ObPLPackageGuard *package_guard = nullptr;
   const ObUserDefinedType *user_type = NULL;
@@ -5291,16 +5301,55 @@ int ObResolverUtils::set_parallel_info(sql::ObSQLSessionInfo &session_info,
   return ret;
 }
 
-int ObResolverUtils::wait_for_sys_package_ready(ObSQLSessionInfo &session_info)
+int ObResolverUtils::wait_for_sys_package_ready(ObSQLSessionInfo &session_info,
+                                               const ObString &package_name,
+                                               ObSchemaGetterGuard *schema_guard)
 {
   int ret = OB_SUCCESS;
   if (config::_enable_async_load_sys_package() && !GCTX.sys_package_ready_
       && session_info.is_user_session() && share::server_is_write_enabled()) {
+    // A native package can be usable before the rest of the asynchronous
+    // startup job finishes. Require both spec and body in a single snapshot;
+    // never compile from a half-installed package or a stale statement guard.
+    auto is_package_ready = [&](ObSchemaGetterGuard &guard, bool &ready) -> int {
+      int ret = OB_SUCCESS;
+      bool spec_exists = false;
+      bool body_exists = false;
+      ready = false;
+      if (OB_FAIL(guard.check_package_exist(OB_SYS_DATABASE_ID, package_name,
+                                            share::schema::PACKAGE_TYPE, spec_exists))) {
+      } else if (spec_exists && OB_FAIL(guard.check_package_exist(OB_SYS_DATABASE_ID,
+                                      package_name, share::schema::PACKAGE_BODY_TYPE, body_exists))) {
+      } else {
+        ready = spec_exists && body_exists;
+      }
+      return ret;
+    };
+    const bool check_package = !package_name.empty() && OB_NOT_NULL(schema_guard);
+    bool package_ready = false;
+    if (check_package && OB_FAIL(is_package_ready(*schema_guard, package_ready))) {
+      return ret;
+    } else if (package_ready) {
+      return OB_SUCCESS;
+    }
     const int64_t retry_interval_us = 100L * 1000L; // 100ms
     bool waited = false;
     while (!GCTX.sys_package_ready_ && OB_SUCC(ret)) {
       if (NULL != session_info.get_cur_exec_ctx() && OB_FAIL(session_info.get_cur_exec_ctx()->check_status())) {
       } else {
+        if (check_package && OB_NOT_NULL(GCTX.schema_service_)) {
+          ObSchemaGetterGuard latest_guard;
+          if (OB_FAIL(GCTX.schema_service_->get_runtime_schema_guard(latest_guard))) {
+          } else if (OB_FAIL(is_package_ready(latest_guard, package_ready))) {
+          } else if (package_ready) {
+            // The next resolver attempt must acquire the published snapshot.
+            ret = OB_SCHEMA_EAGAIN;
+            break;
+          }
+        }
+        if (OB_FAIL(ret)) {
+          break;
+        }
         if (!waited) {
           LOG_INFO("sys package not ready yet, waiting for loading completion");
           waited = true;

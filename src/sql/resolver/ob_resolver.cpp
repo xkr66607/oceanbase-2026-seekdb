@@ -16,6 +16,8 @@
 
 #define USING_LOG_PREFIX SQL_RESV
 #include "sql/resolver/ob_resolver.h"
+#include "sql/engine/basic/file_sql_bridge.h"
+#include "sql/parser/ob_parser.h"
 #include "lib/utility/ob_smart_call.h"
 #include "lib/stat/ob_diagnostic_info_guard.h"
 #include "sql/resolver/cmd/ob_alter_system_resolver.h"
@@ -139,6 +141,23 @@ int ObResolver::select_stmt_resolver_func(ObResolverParams &params, const ParseN
 
 int ObResolver::resolve(IsPrepared if_prepared, const ParseNode &parse_tree, ObStmt *&stmt)
 {
+  if (parse_tree.type_ == T_EXPLAIN && parse_tree.is_hidden_const_ && parse_tree.num_child_ == 5) {
+    const ParseNode *file = file_sql::find_file_table(parse_tree.children_[4]);
+    if (file != nullptr) {
+      std::string sql;
+      int ret = file_sql::describe(*file, params_.session_info_, sql);
+      ParseResult parsed;
+      ObParser parser(*params_.allocator_, params_.session_info_->get_sql_mode(), params_.session_info_->get_charsets4parser());
+      if (OB_SUCC(ret)) ret = SMART_CALL(parser.parse(ObString(sql.size(), sql.data()), parsed));
+      if (OB_SUCC(ret)) {
+        const ParseNode *node = parsed.result_tree_;
+        if (node && node->type_ == T_STMT_LIST && node->num_child_ == 1) node = node->children_[0];
+        if (!node) ret = OB_ERR_UNEXPECTED;
+        else ret = SMART_CALL(resolve(if_prepared, *node, stmt));
+      }
+      return ret;
+    }
+  }
 #define REGISTER_STMT_RESOLVER(name)                                   \
   do {                                                                 \
     ret = stmt_resolver_func<Ob##name##Resolver>(params_, *real_parse_tree, stmt); \

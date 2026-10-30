@@ -322,8 +322,21 @@ int ObCallProcedureResolver::resolve(const ParseNode &parse_tree)
                                   ObLibCacheNameSpace::NS_CALLSTMT));
     OX (call_proc_info = static_cast<ObCallProcedureInfo*>(stmt->get_cacheobj_guard().get_cache_obj()));
     CK (OB_NOT_NULL(call_proc_info));
-    // Wait for sys package to be loaded if not ready yet
-    OZ (ObResolverUtils::wait_for_sys_package_ready(*session_info_));
+    // For a qualified system-package call, wait only for that package. The
+    // regular name resolver below still handles database/package precedence.
+    ObString startup_package_name;
+    if (T_SP_ACCESS_NAME == name_node->type_ && 3 == name_node->num_child_
+        && OB_NOT_NULL(name_node->children_)
+        && OB_NOT_NULL(name_node->children_[1])
+        && T_IDENT == name_node->children_[1]->type_
+        && (OB_ISNULL(name_node->children_[0])
+            || ObString(name_node->children_[0]->str_len_,
+                        name_node->children_[0]->str_value_).case_compare(OB_SYS_DATABASE_NAME) == 0)) {
+      startup_package_name.assign_ptr(name_node->children_[1]->str_value_,
+                                      name_node->children_[1]->str_len_);
+    }
+    OZ (ObResolverUtils::wait_for_sys_package_ready(*session_info_,
+        startup_package_name, schema_checker_->get_schema_guard()));
     // Parsing process name
     if (OB_SUCC(ret)) {
       if (T_SP_ACCESS_NAME != name_node->type_) {

@@ -41,6 +41,7 @@
 #include "sql/resolver/dcl/ob_dcl_resolver.h"
 #include "sql/resolver/ddl/ob_ddl_resolver.h"
 #include "sql/hybrid_search/ob_hybrid_search_executor.h"
+#include "sql/engine/basic/file_sql_bridge.h"
 
 namespace oceanbase
 {
@@ -3941,6 +3942,45 @@ int ObDMLResolver::resolve_json_table_item(const ParseNode &parse_tree, TableIte
 int ObDMLResolver::resolve_function_table_item(const ParseNode &parse_tree,
                                                TableItem *&tbl_item)
 {
+  if (parse_tree.num_child_ == 4) {
+    int ret = OB_SUCCESS;
+    file_sql::Options options;
+    std::string root;
+    file_sql::Reader reader;
+    ObConstRawExpr *value = nullptr;
+    TableItem *item = nullptr;
+    ObString name, packed;
+    OZ(file_sql::authorize(session_info_, root));
+    OZ(file_sql::parse_options(parse_tree, options));
+    if (OB_SUCC(ret)) {
+      auto &query_hint = get_stmt()->get_query_ctx()->get_query_hint_for_update();
+      auto &hint = const_cast<ObGlobalHint&>(query_hint.get_global_hint());
+      hint.merge_plan_cache_hint(OB_USE_PLAN_CACHE_NONE);
+    }
+    if (OB_SUCC(ret) && !reader.open(options, root)) ret = file_sql::reader_error(reader.error);
+    if (OB_SUCC(ret)) {
+      reader.options.names.clear();
+      for (const auto &column : reader.columns) reader.options.names.push_back(column.name);
+      std::string encoded = file_sql::encode(reader.options);
+      OZ(ob_write_string(*allocator_, ObString(encoded.size(), encoded.data()), packed));
+      OZ(ObRawExprUtils::build_const_string_expr(*params_.expr_factory_, ObVarcharType, packed, CS_TYPE_UTF8MB4_BIN, value));
+      OZ(value->extract_info());
+      if (OB_SUCC(ret) && nullptr == (item = get_stmt()->create_table_item(*allocator_))) ret = OB_ALLOCATE_MEMORY_FAILED;
+      if (OB_SUCC(ret)) {
+        const ParseNode *alias = parse_tree.children_[3];
+        if (alias) name.assign_ptr(alias->str_value_, alias->str_len_);
+        else OZ(get_stmt()->generate_func_table_name(*allocator_, name));
+        item->table_name_ = name; item->alias_name_ = name;
+        item->table_id_ = generate_table_id(); item->type_ = TableItem::FUNCTION_TABLE;
+        item->function_table_expr_ = value;
+        OZ(get_stmt()->add_table_item(session_info_, item));
+        ObSEArray<ColumnItem, 16> cols;
+        OZ(resolve_function_table_column_item(*item, cols));
+        tbl_item = item;
+      }
+    }
+    return ret;
+  }
   int ret = OB_SUCCESS;
   ObDMLStmt *stmt = get_stmt();
   ParseNode *alias_node = NULL;
@@ -7648,6 +7688,31 @@ int ObDMLResolver::resolve_function_table_column_item_udf(const TableItem &table
 int ObDMLResolver::resolve_function_table_column_item_sys_func(const TableItem &table_item,
                                                                ObIArray<ColumnItem> &col_items)
 {
+  file_sql::Options options;
+  if (file_sql::descriptor(table_item.function_table_expr_, options)) {
+    int ret = OB_SUCCESS;
+    std::string root;
+    file_sql::Reader reader;
+    OZ(file_sql::authorize(session_info_, root));
+    if (OB_SUCC(ret) && !reader.open(options, root)) ret = file_sql::reader_error(reader.error);
+    for (size_t i = 0; OB_SUCC(ret) && i < reader.columns.size(); ++i) {
+      const auto &column = reader.columns[i];
+      ObString name;
+      OZ(ob_write_string(*allocator_, ObString(column.name.size(), column.name.data()), name));
+      ColumnItem *item = get_stmt()->get_column_item(table_item.table_id_, name);
+      if (OB_SUCC(ret) && item == nullptr) {
+        ObObjMeta meta; meta.set_type(file_sql::obj_type(column.type));
+        meta.set_collation_type(CS_TYPE_UTF8MB4_BIN);
+        meta.set_collation_level(ob_is_string_type(meta.get_type()) ? CS_LEVEL_IMPLICIT : CS_LEVEL_NUMERIC);
+        ObAccuracy accuracy = ObAccuracy::DML_DEFAULT_ACCURACY[meta.get_type()];
+        if (ob_is_string_type(meta.get_type())) accuracy.set_length(file_sql::Reader::MAX_RECORD);
+        if (column.type == file_sql::DATETIME) accuracy.set_scale(column.scale);
+        OZ(resolve_function_table_column_item(table_item, meta, accuracy, name, OB_APP_MIN_COLUMN_ID+i, item));
+      }
+      if (OB_SUCC(ret)) OZ(col_items.push_back(*item));
+    }
+    return ret;
+  }
   int ret = OB_SUCCESS;
   ObRawExpr *table_expr = NULL;
   ColumnItem *col_item = NULL;

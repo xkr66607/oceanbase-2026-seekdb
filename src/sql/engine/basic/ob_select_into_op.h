@@ -97,6 +97,8 @@ public:
 
 class ObSelectIntoOp : public ObOperator
 {
+  int execute_file_copy();
+  bool file_copy_done_ = false;
 public:
   ObSelectIntoOp(ObExecContext &exec_ctx, const ObOpSpec &spec, ObOpInput *input)
     : ObOperator(exec_ctx, spec, input),

@@ -19,6 +19,8 @@
 #include "sql/engine/basic/ob_function_table_op.h"
 #include "sql/engine/ob_exec_context.h"
 #include "sql/engine/expr/ob_expr_lob_utils.h"
+#include "sql/engine/basic/file_sql_bridge.h"
+#include "common/timezone/ob_time_convert.h"
 
 
 namespace oceanbase
@@ -27,7 +29,7 @@ using namespace common;
 namespace sql
 {
 
-OB_SERIALIZE_MEMBER((ObFunctionTableSpec, ObOpSpec), value_expr_, column_exprs_, has_correlated_expr_);
+OB_SERIALIZE_MEMBER((ObFunctionTableSpec, ObOpSpec), value_expr_, column_exprs_, has_correlated_expr_, file_column_ids_);
 
 int ObFunctionTableOp::inner_open()
 {
@@ -41,11 +43,37 @@ int ObFunctionTableOp::inner_open()
   } else {
     next_row_func_ = &ObFunctionTableOp::inner_get_next_row_sys_func;
   }
+  if (OB_SUCC(ret) && MY_SPEC.value_expr_->datum_meta_.type_ == ObVarcharType) {
+    ObDatum *datum = nullptr;
+    file_sql::Options options;
+    OZ(MY_SPEC.value_expr_->eval(eval_ctx_, datum));
+    if (OB_SUCC(ret) && datum && !datum->is_null() && file_sql::decode(datum->get_string(), options)) {
+      std::string root;
+      OZ(file_sql::authorize(ctx_.get_my_session(), root));
+      if (OB_SUCC(ret)) {
+        file_reader_.reset(new file_sql::Reader());
+        if (!file_reader_->open(options, root)) ret = file_sql::reader_error(file_reader_->error);
+        else {
+          std::vector<int64_t> ids;
+          for (int64_t i=0; i<MY_SPEC.file_column_ids_.count(); ++i) ids.push_back(MY_SPEC.file_column_ids_.at(i));
+          file_reader_->set_projection(ids);
+          next_row_func_ = &ObFunctionTableOp::inner_get_next_file_row;
+        }
+      }
+    }
+  }
   return ret;
 }
 
 int ObFunctionTableOp::inner_rescan()
 {
+  if (file_reader_) {
+    int ret = ObOperator::inner_rescan();
+    std::string root;
+    if (OB_SUCC(ret)) ret = file_sql::authorize(ctx_.get_my_session(), root);
+    if (OB_SUCC(ret) && !file_reader_->rewind()) ret = file_sql::reader_error(file_reader_->error);
+    return ret;
+  }
   int ret = OB_SUCCESS;
   if (OB_FAIL(ObOperator::inner_rescan())) {
   } else {
@@ -62,6 +90,8 @@ int ObFunctionTableOp::inner_rescan()
 
 int ObFunctionTableOp::inner_close()
 {
+  file_reader_.reset();
+  file_row_.clear();
   int ret = OB_SUCCESS;
   node_idx_ = 0;
   row_count_ = 0;
@@ -72,7 +102,50 @@ int ObFunctionTableOp::inner_close()
 
 void ObFunctionTableOp::destroy()
 {
+  file_reader_.reset();
+  std::vector<file_sql::Cell>().swap(file_row_);
   ObOperator::destroy();
+}
+
+int ObFunctionTableOp::inner_get_next_file_row()
+{
+  int ret = ctx_.check_status();
+  clear_evaluated_flag();
+  if (OB_SUCC(ret) && !file_reader_->next(file_row_)) {
+    ret = file_reader_->error.empty() ? OB_ITER_END : file_sql::reader_error(file_reader_->error);
+  }
+  for (int64_t i = 0; OB_SUCC(ret) && i < MY_SPEC.column_exprs_.count(); ++i) {
+    ObExpr *expr = MY_SPEC.column_exprs_.at(i);
+    ObDatum &datum = expr->locate_datum_for_write(eval_ctx_);
+    int64_t id = MY_SPEC.file_column_ids_.at(i);
+    if (id < 0 || id >= file_row_.size()) return OB_ERR_UNEXPECTED;
+    const auto &cell = file_row_[id];
+    const ObString value(cell.text.size(), cell.text.data());
+    if (cell.null) datum.set_null();
+    else switch (file_reader_->columns[id].type) {
+      case file_sql::INTEGER: datum.set_int(strtoll(cell.text.c_str(), nullptr, 10)); break;
+      case file_sql::REAL: datum.set_double(strtod(cell.text.c_str(), nullptr)); break;
+      case file_sql::BOOL: datum.set_int(file_sql::lower(cell.text) == "true" ? 1 : 0); break;
+      case file_sql::DATE: {
+        int32_t days = 0;
+        if (file_reader_->options.format == "parquet") days = strtol(cell.text.c_str(), nullptr, 10);
+        else OZ(ObTimeConverter::str_to_date(value, days));
+        if (OB_SUCC(ret)) datum.set_date(days);
+        break;
+      }
+      case file_sql::DATETIME: {
+        int64_t timestamp = 0;
+        ObTimeConvertCtx convert_ctx(nullptr, false);
+        if (file_reader_->options.format == "parquet") timestamp = strtoll(cell.text.c_str(), nullptr, 10);
+        else OZ(ObTimeConverter::str_to_datetime(value, convert_ctx, timestamp));
+        if (OB_SUCC(ret)) datum.set_datetime(timestamp);
+        break;
+      }
+      default: datum.set_string(value); break;
+    }
+    if (OB_SUCC(ret)) expr->set_evaluated_projected(eval_ctx_);
+  }
+  return ret;
 }
 
 
