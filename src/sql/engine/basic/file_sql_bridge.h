@@ -36,7 +36,7 @@ inline bool decode(const common::ObString &v,Options &o) {
   while(p<s.size()){std::string name;if(!unpack(s,p,name))return false;o.names.push_back(name);}return true;
 }
 inline bool descriptor(const ObRawExpr *expr,Options &o) {
-  return expr && expr->is_const_expr() && static_cast<const ObConstRawExpr*>(expr)->get_value().is_varchar()
+  return expr && expr->is_const_raw_expr() && static_cast<const ObConstRawExpr*>(expr)->get_value().is_varchar()
     && decode(static_cast<const ObConstRawExpr*>(expr)->get_value().get_string(),o);
 }
 inline int authorize(ObSQLSessionInfo *session,std::string &root) {

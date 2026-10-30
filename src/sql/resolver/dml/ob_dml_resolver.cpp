@@ -3944,9 +3944,12 @@ int ObDMLResolver::resolve_function_table_item(const ParseNode &parse_tree,
     }
     if (OB_SUCC(ret) && !reader.open(options, root)) ret = file_sql::reader_error(reader.error);
     if (OB_SUCC(ret)) {
+      reader.options.names.clear();
+      for (const auto &column : reader.columns) reader.options.names.push_back(column.name);
       std::string encoded = file_sql::encode(reader.options);
       OZ(ob_write_string(*allocator_, ObString(encoded.size(), encoded.data()), packed));
       OZ(ObRawExprUtils::build_const_string_expr(*params_.expr_factory_, ObVarcharType, packed, CS_TYPE_UTF8MB4_BIN, value));
+      OZ(value->extract_info());
       if (OB_SUCC(ret) && nullptr == (item = get_stmt()->create_table_item(*allocator_))) ret = OB_ALLOCATE_MEMORY_FAILED;
       if (OB_SUCC(ret)) {
         const ParseNode *alias = parse_tree.children_[3];
@@ -7673,8 +7676,9 @@ int ObDMLResolver::resolve_function_table_column_item_sys_func(const TableItem &
       if (OB_SUCC(ret) && item == nullptr) {
         ObObjMeta meta; meta.set_type(file_sql::obj_type(column.type));
         meta.set_collation_type(CS_TYPE_UTF8MB4_BIN);
-        ObAccuracy accuracy;
-        accuracy.set_length(file_sql::Reader::MAX_RECORD);
+        meta.set_collation_level(ob_is_string_type(meta.get_type()) ? CS_LEVEL_IMPLICIT : CS_LEVEL_NUMERIC);
+        ObAccuracy accuracy = ObAccuracy::DML_DEFAULT_ACCURACY[meta.get_type()];
+        if (ob_is_string_type(meta.get_type())) accuracy.set_length(file_sql::Reader::MAX_RECORD);
         if (column.type == file_sql::DATETIME) accuracy.set_scale(column.scale);
         OZ(resolve_function_table_column_item(table_item, meta, accuracy, name, OB_APP_MIN_COLUMN_ID+i, item));
       }

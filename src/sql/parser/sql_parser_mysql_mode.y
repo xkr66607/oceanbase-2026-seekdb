@@ -52,7 +52,7 @@
   } \
   malloc_non_terminal_node(explain_stmt, result->malloc_pool_, T_EXPLAIN, 5, \
                            type_node, display_node, into_table, set_statement_id, stmt); \
-  explain_stmt->value_ = no_use == NULL ? 0 : no_use->value_;
+  explain_stmt->is_hidden_const_ = no_use != NULL && no_use->value_ == 2;
 %}
 
 %destructor {destroy_tree($$);}<node>
@@ -10859,9 +10859,8 @@ tbl_name
 ;
 
 file_copy_stmt:
-NAME_OB file_copy_source TO STRING_VALUE '(' file_copy_options ')'
+COPY file_copy_source TO STRING_VALUE '(' file_copy_options ')'
 {
-  if (strcasecmp($1->str_value_, "copy") != 0) { yyerror(&@1, result, "expected COPY"); YYERROR; }
   $$ = $2;
   ParseNode *options = NULL;
   merge_nodes(options, result, T_EXPR_LIST, $6);
@@ -10875,13 +10874,12 @@ select_with_parens { $$ = $1; }
 | relation_factor
 {
   malloc_select_node($$, result->malloc_pool_);
-  ParseNode *star = NULL, *project = NULL, *table = NULL, *asterisk = NULL;
-  malloc_terminal_node(asterisk, result->malloc_pool_, T_STAR);
-  malloc_non_terminal_node(star, result->malloc_pool_, T_COLUMN_REF, 3, NULL, NULL, asterisk);
+  ParseNode *star = NULL, *project = NULL, *table = NULL;
+  malloc_terminal_node(star, result->malloc_pool_, T_STAR);
   malloc_non_terminal_node(project, result->malloc_pool_, T_PROJECT_STRING, 1, star);
   malloc_non_terminal_node($$->children_[PARSE_SELECT_SELECT], result->malloc_pool_, T_PROJECT_LIST, 1, project);
   malloc_non_terminal_node(table, result->malloc_pool_, T_ORG, 4, $1, NULL, NULL, NULL);
-  malloc_non_terminal_node($$->children_[PARSE_SELECT_FROM], result->malloc_pool_, T_TABLE_REFERENCES, 1, table);
+  malloc_non_terminal_node($$->children_[PARSE_SELECT_FROM], result->malloc_pool_, T_FROM_LIST, 1, table);
 }
 ;
 file_copy_options:

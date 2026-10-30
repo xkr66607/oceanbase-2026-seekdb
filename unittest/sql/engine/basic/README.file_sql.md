@@ -24,6 +24,24 @@ Records/pages are bounded at 16 MiB, schemas at 4096 columns and Parquet page
 value counts at 262144. CSV COPY uses an exclusive temporary file, publishes by
 an atomic no-replace link and removes temporary files on failure.
 
-Run the existing `file_sql_basic` mysqltest suite after building seekdb. Native
-SQL execution and the full server build must be validated separately from the
-standalone tests; standalone success does not establish a competition score.
+Native validation was performed against the built seekdb server on Ubuntu 26,
+using the default 256 KiB execution stack. The 15 statements in the unmodified
+`file_sql_basic.test` execute successfully and produce output exactly matching
+`file_sql_basic.result`. Another 16 native regressions cover INNER/LEFT and
+cross-format joins, grouping, rescans, feature gating, secure paths, exclusive
+COPY, cleanup after runtime query failure, ordinary EXPLAIN and table COPY with
+NULL round trips. These local results are not an official competition score.
+
+The two Python runners require PyMySQL. Install the four official fixtures in
+an otherwise empty directory and run the basic suite before the extra tests:
+
+```sh
+python run_file_sql_basic.py --unix-socket /path/to/run/sql.sock \
+  --data-dir /path/to/fixtures --output /path/to/file_sql_basic.actual
+python run_file_sql_regression.py --unix-socket /path/to/run/sql.sock \
+  --data-dir /path/to/fixtures
+```
+
+The setup uses a Unix socket because seekdb restricts changes to
+secure_file_priv to local socket connections. Before repeating the suites,
+remove only their generated `export.csv` and `table-export.csv` fixtures.
