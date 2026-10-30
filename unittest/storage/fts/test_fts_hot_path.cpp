@@ -1,0 +1,163 @@
+/*
+ * Copyright (c) 2025 OceanBase.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "storage/fts/dict/ob_ft_dat_dict.h"
+#include "storage/fts/ob_fts_stop_word.h"
+#include "data_plane/fts/ob_fts_parser_property.h"
+#include <gtest/gtest.h>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace oceanbase {
+namespace storage {
+using namespace common;
+
+class CharsetEnvironment final : public testing::Environment
+{
+public:
+  void SetUp() override { ASSERT_EQ(OB_SUCCESS, ObCharset::init_charset()); }
+};
+static testing::Environment *charset_environment =
+    testing::AddGlobalTestEnvironment(new CharsetEnvironment);
+
+TEST(FTSHotPath, OldPrimeAndNewPowerOfTwoDictionaryBuckets)
+{
+  for (uint32_t capacity : {101U, 128U}) {
+    // The map is a serialized header followed by entries. Retain a fixture
+    // with the previous prime capacity to verify existing dictionary caches.
+    const size_t bytes = sizeof(ObArrayHashMap::Header)
+        + (capacity - 1) * sizeof(ObArrayHashMap::Entry);
+    void *buffer = std::calloc(1, bytes);
+    ASSERT_NE(nullptr, buffer);
+    auto *map = new (buffer) ObArrayHashMap;
+    auto *header = reinterpret_cast<ObArrayHashMap::Header *>(map);
+    header->capacity_ = capacity;
+    std::vector<std::string> keys;
+    keys.reserve(70);
+    for (int i = 0; i < 70; ++i) {
+      keys.push_back(std::to_string(1000 + i));
+      ASSERT_EQ(OB_SUCCESS, map->insert(ObString(keys.back().size(), keys.back().data()), i + 1));
+    }
+    for (int i = 0; i < 70; ++i) {
+      ObFTSingleWord word;
+      ASSERT_EQ(OB_SUCCESS, word.set_word(keys[i].data(), keys[i].size()));
+      ObFTWordCode code = 0;
+      ASSERT_EQ(OB_SUCCESS, map->find(word, code));
+      ASSERT_EQ(i + 1, code);
+    }
+    ObFTSingleWord missing;
+    ASSERT_EQ(OB_SUCCESS, missing.set_word("none", 4));
+    ObFTWordCode code = 0;
+    EXPECT_EQ(OB_ENTRY_NOT_EXIST, map->find(missing, code));
+    map->~ObArrayHashMap();
+    std::free(buffer);
+  }
+}
+
+TEST(FTSHotPath, CaseFoldingMatchesCharsetImplementation)
+{
+  const std::string inputs[] = {
+    "ASCII Upper And lower", "中文数据库", "\xC3\x84\xC3\x96\xC3\x9C",
+    std::string("\0\x41\0\x42\0\x43", 6),
+    std::string("\x41\0\x42\0\x43\0", 6),
+    std::string("\xC4\xD6\xDC", 3)
+  };
+  const ObCollationType collations[] = {
+    CS_TYPE_UTF8MB4_BIN, CS_TYPE_UTF8MB4_GENERAL_CI,
+    CS_TYPE_UTF8MB4_BIN, CS_TYPE_UTF16_BIN, CS_TYPE_UTF16LE_BIN,
+    CS_TYPE_LATIN1_BIN
+  };
+  for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); ++i) {
+    SCOPED_TRACE(i);
+    ObArenaAllocator allocator("FTSCaseTest");
+    ObFTWordMap words;
+    ASSERT_EQ(OB_SUCCESS, words.create(16, "FTSCaseTest"));
+    ObObjMeta meta;
+    meta.set_varchar();
+    meta.set_collation_type(collations[i]);
+    ObFTParserProperty property;
+    ObAddWordFlag flags;
+    flags.set_casedown();
+    flags.set_groupby_word();
+    ObAddWord add(property, meta, flags, allocator, words);
+    ObString expected;
+    const int expected_ret = ObCharset::tolower(collations[i],
+        ObString(inputs[i].size(), inputs[i].data()), expected, allocator);
+    ASSERT_EQ(expected_ret, add.process_word(inputs[i].data(), inputs[i].size(), 1, 1));
+    ASSERT_EQ(expected_ret, add.process_word(inputs[i].data(), inputs[i].size(), 1, 2));
+    if (OB_SUCCESS == expected_ret) {
+      ASSERT_EQ(1, words.size());
+      EXPECT_EQ(expected, words.begin()->first.get_word().get_string());
+      EXPECT_EQ(3, words.begin()->second);
+    } else {
+      EXPECT_EQ(0, words.size());
+    }
+    words.destroy();
+  }
+}
+
+TEST(FTSHotPath, StopwordLookupPreservesCharsetConversion)
+{
+  ObStopWordChecker checker;
+  ASSERT_EQ(OB_SUCCESS, checker.init());
+  const ObCollationType collations[] = {
+    CS_TYPE_UTF8MB4_BIN, CS_TYPE_UTF8MB4_GENERAL_CI, CS_TYPE_GBK_BIN
+  };
+  for (auto collation : collations) {
+    ObArenaAllocator allocator("FTSStopTest");
+    ObObjMeta meta;
+    meta.set_varchar();
+    meta.set_collation_type(collation);
+    for (const char *text : {"the", "database", "中文"}) {
+      SCOPED_TRACE(collation);
+      SCOPED_TRACE(text);
+      const ObString input = ObString::make_string(text);
+      ObString converted;
+      const int expected_ret = ObCharset::charset_convert(allocator,
+          input, collation, CS_TYPE_UTF8MB4_GENERAL_CI, converted);
+      bool is_stopword = false;
+      ASSERT_EQ(expected_ret, checker.check_stopword(
+          ObFTWord(input.length(), input.ptr(), meta), is_stopword));
+      if (OB_SUCCESS == expected_ret) {
+        EXPECT_EQ(0 == std::strcmp(text, "the"), is_stopword);
+      }
+    }
+  }
+}
+
+TEST(FTSHotPath, GroupingRetainsLastCollationEquivalentRepresentation)
+{
+  ObArenaAllocator allocator("FTSGroupTest");
+  ObFTWordMap words;
+  ASSERT_EQ(OB_SUCCESS, words.create(16, "FTSGroupTest"));
+  ObObjMeta meta;
+  meta.set_varchar();
+  meta.set_collation_type(CS_TYPE_UTF8MB4_GENERAL_CI);
+  ObFTParserProperty property;
+  ObAddWordFlag flags;
+  flags.set_groupby_word();
+  ObAddWord add(property, meta, flags, allocator, words);
+  // Supplementary code points have equal weights under this collation.
+  const ObString first = ObString::make_string("😀🎉");
+  const ObString last = ObString::make_string("𠀀𠀁");
+  ASSERT_EQ(OB_SUCCESS, add.process_word(first.ptr(), first.length(), 2, 1));
+  ASSERT_EQ(OB_SUCCESS, add.process_word(last.ptr(), last.length(), 2, 1));
+  ASSERT_EQ(1, words.size());
+  EXPECT_EQ(last, words.begin()->first.get_word().get_string());
+  EXPECT_EQ(2, words.begin()->second);
+  words.destroy();
+}
+} // namespace storage
+} // namespace oceanbase
