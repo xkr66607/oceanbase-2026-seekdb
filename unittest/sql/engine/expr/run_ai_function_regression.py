@@ -24,6 +24,8 @@ def main():
     parser.add_argument('--client-dir', type=Path, required=True)
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--port', type=int, default=12881)
+    parser.add_argument('--cold-start-only', action='store_true')
+    parser.add_argument('--require-async-overlap', action='store_true')
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     (args.work / 'result.json').write_text(json.dumps({'pass': False, 'checks': [], 'started': time.time()}))
@@ -86,6 +88,35 @@ def main():
         runner.run_sdb(sdb, 'wait-ready', ('--client', client, '--base-dir', case_args.base_dir,
                        '--host', case_args.host, '--port', args.port, '--user', 'root',
                        '--timeout', '600'), 'wait for seekdb', args.repo)
+        # Exercise the very first CALL before user/grant setup can warm up the
+        # asynchronous system-package loader. Match the scoring server's 10s.
+        cold_start = time.monotonic()
+        cold = subprocess.run([str(client), '-h127.0.0.1', '-P' + str(args.port), '-uroot',
+            '-Doceanbase', '-e', "set ob_query_timeout=10000000; call DBMS_AI_SERVICE.DROP_AI_MODEL('cold_start_absent_model')"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
+        elapsed = time.monotonic() - cold_start
+        assert cold.returncode != 0 and '11118' in cold.stderr, cold.stderr
+        assert elapsed < 10, 'Cold first CALL exceeded the scoring deadline: ' + str(elapsed)
+        passed('cold first model DROP respects 10s timeout (%.3fs)' % elapsed)
+        startup_log = (case_args.base_dir / 'log/seekdb.log').read_text(errors='replace')
+        overlap = 'load all common sys package success!' not in startup_log
+        if args.require_async_overlap:
+            assert overlap, 'First CALL waited for all common packages to finish'
+            passed('first CALL succeeds while other system packages are still loading')
+        lifecycle = subprocess.run([str(client), '-h127.0.0.1', '-P' + str(args.port), '-uroot',
+            '-Doceanbase', '-e', "set ob_query_timeout=10000000; "
+            "call DBMS_AI_SERVICE.CREATE_AI_MODEL('cold_existing_model','{\"type\":\"completion\",\"model_name\":\"arbitrary-model\"}'); "
+            "select 'cold_created'; "
+            "call DBMS_AI_SERVICE.DROP_AI_MODEL('cold_existing_model'); "
+            "select 'cold_dropped'; "
+            "call DBMS_AI_SERVICE.DROP_AI_MODEL('cold_existing_model')"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=25)
+        assert lifecycle.returncode != 0 and '11118' in lifecycle.stderr, lifecycle.stderr
+        assert 'cold_created' in lifecycle.stdout and 'cold_dropped' in lifecycle.stdout, lifecycle.stdout
+        passed('cold create and DROP existing model then DROP absent model with 10s timeout')
+        if args.cold_start_only:
+            (args.work / 'result.json').write_text(json.dumps({'pass': True, 'checks': results}, indent=2))
+            return
         subprocess.run([str(client), '-h127.0.0.1', '-P' + str(args.port), '-uroot', '-Doceanbase',
                         '-e', "create database if not exists test; create user if not exists admin identified by 'admin'; grant all privileges on *.* to admin with grant option"], check=True)
         # The endpoint DDL suite also requires max_concurrency, a separate contest

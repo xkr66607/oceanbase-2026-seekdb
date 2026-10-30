@@ -7,6 +7,32 @@ The native seekdb executable and liboceanbase were built with CMake and Clang 17
 on Ubuntu. The tests execute the production SQL engine and provider parsers.
 No real model or API key is required.
 
+## Startup timeout regression
+
+The first `CALL` previously waited for every asynchronously loaded system
+package, including unrelated maintenance packages. This could consume the
+10-second query deadline before `DROP_AI_MODEL` ran. The loader now installs
+the independent native AI package first. Qualified system-package calls check
+that both declaration and body exist in the statement's schema snapshot. If
+only the latest snapshot has them, resolution retries with a fresh guard.
+Calls without a package hint retain the complete-loader wait.
+The first loader invocation also starts work immediately after committing its
+new job, instead of idling until the next three-second timer tick. Completed
+jobs remain skipped and failed loads retain the normal retry path.
+
+The SQL harness runs the first model DROP immediately after `SELECT 1` becomes
+available, before test-user setup, with `ob_query_timeout=10000000`. It requires
+the ordinary model-not-found error rather than timeout. Run the isolated check
+with `--cold-start-only`; `--require-async-overlap` additionally verifies that
+the first call completed before all common system packages finished loading.
+No query timeout is increased by the fix.
+
+The final executable passed the single-CPU cold check in 1.243 seconds while
+other packages were still loading. A normal cold run took 0.241 seconds. Both
+existing-model and absent-model DROP paths passed with the 10-second setting.
+All 14 SQL/HTTP checks and all 11 production-linked unit tests passed after
+the startup fix. These timings describe the local test machine.
+
 ## Unit tests
 
 `run_ai_function_unit.py` builds liboceanbase, compiles the adjacent Google Test
