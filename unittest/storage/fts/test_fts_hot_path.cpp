@@ -14,6 +14,8 @@
 #include "storage/fts/dict/ob_ft_dat_dict.h"
 #include "storage/fts/ob_fts_stop_word.h"
 #include "data_plane/fts/ob_fts_parser_property.h"
+#include "storage/retrieval/ob_sparse_retrieval_util.h"
+#include "share/text_analysis/ob_token_stream.h"
 #include <gtest/gtest.h>
 #include <cstdlib>
 #include <cstring>
@@ -158,6 +160,90 @@ TEST(FTSHotPath, GroupingRetainsLastCollationEquivalentRepresentation)
   EXPECT_EQ(last, words.begin()->first.get_word().get_string());
   EXPECT_EQ(2, words.begin()->second);
   words.destroy();
+}
+
+TEST(FTSHotPath, BinaryIdsMatchGenericComparison)
+{
+  auto reference = ObDatumFuncs::get_basic_func(ObVarcharType, CS_TYPE_BINARY)->null_first_cmp_;
+  uint32_t state = 17;
+  for (int sample = 0; sample < 4096; ++sample) {
+    std::string left(sample % 33, '\0'), right((sample / 33) % 33, '\0');
+    for (char &c : left) { state = state * 1664525U + 1013904223U; c = state >> 24; }
+    for (char &c : right) { state = state * 1664525U + 1013904223U; c = state >> 24; }
+    if (sample % 7 == 0) right = left + " ";
+    if (sample % 11 == 0) right = left;
+    ObDatum lhs, rhs;
+    lhs.set_string(left.data(), left.size());
+    rhs.set_string(right.data(), right.size());
+    if (sample % 13 == 0) lhs.set_null();
+    if (sample % 19 == 0) rhs.set_null();
+    int expected = 0, actual = 0;
+    ASSERT_EQ(OB_SUCCESS, reference(lhs, rhs, expected, nullptr));
+    ASSERT_EQ(OB_SUCCESS, compare_binary_retrieval_ids(lhs, rhs, actual, nullptr));
+    EXPECT_EQ((expected > 0) - (expected < 0), (actual > 0) - (actual < 0));
+  }
+}
+
+static std::vector<std::string> reference_english(const std::string &doc, const ObCharsetInfo *cs)
+{
+  std::vector<std::string> result;
+  ObArenaAllocator allocator("FTSEnglishRef");
+  size_t pos = 0;
+  bool ended = false;
+  auto delimiter = [&](size_t at) {
+    return ob_isspace(cs, doc[at]) || ob_iscntrl(cs, doc[at]) || ob_ispunct(cs, doc[at]);
+  };
+  while (pos < doc.size() && !ended) {
+    while (pos < doc.size() && delimiter(pos)) {
+      const int64_t len = ob_mbcharlen_ptr(cs, doc.data() + pos, doc.data() + doc.size());
+      if (len == 0) return result;
+      pos += len;
+    }
+    const size_t start = pos;
+    while (pos < doc.size() && !delimiter(pos)) {
+      const int64_t len = ob_mbcharlen_ptr(cs, doc.data() + pos, doc.data() + doc.size());
+      if (len == 0) { ended = true; break; }
+      pos += len;
+    }
+    size_t first = start, last = pos;
+    while (first < last && !ob_isalnum(cs, doc[first])) ++first;
+    while (first < last && !ob_isalnum(cs, doc[last - 1])) --last;
+    if (first < last) {
+      ObString lower;
+      const int ret = ObCharset::tolower(cs, ObString(last - first, doc.data() + first), lower, allocator);
+      EXPECT_EQ(OB_SUCCESS, ret);
+      result.emplace_back(lower.ptr(), lower.length());
+    }
+  }
+  return result;
+}
+
+TEST(FTSHotPath, EnglishFastPathsMatchOriginalByteAndCharsetRules)
+{
+  const ObCharsetInfo *cs = ObCharset::get_charset(CS_TYPE_UTF8MB4_BIN);
+  uint32_t state = 29;
+  for (int sample = 0; sample < 2048; ++sample) {
+    std::string doc = "ASCII lower Upper 123 foo-bar 中文 ＡＢＣ 😀 Straße ";
+    for (int i = 0; i < 64; ++i) {
+      state = state * 1664525U + 1013904223U;
+      doc += static_cast<char>(state >> 24);
+    }
+    share::ObTextWhitespaceTokenizer tokenizer;
+    share::ObBasicEnglishNormalizer normalizer;
+    ObDatum document;
+    document.set_string(doc.data(), doc.size());
+    ASSERT_EQ(OB_SUCCESS, tokenizer.open(document, cs));
+    ASSERT_EQ(OB_SUCCESS, normalizer.init(cs, tokenizer));
+    std::vector<std::string> actual;
+    int ret = OB_SUCCESS;
+    ObDatum token;
+    int64_t frequency = 0;
+    while ((ret = normalizer.get_next(token, frequency)) == OB_SUCCESS) {
+      actual.emplace_back(token.ptr_, static_cast<uint32_t>(token.len_));
+    }
+    ASSERT_EQ(OB_ITER_END, ret);
+    EXPECT_EQ(reference_english(doc, cs), actual);
+  }
 }
 } // namespace storage
 } // namespace oceanbase
