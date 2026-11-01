@@ -558,6 +558,22 @@ int ObTextRetrievalDaaTTokenIter::get_next_batch(const int64_t capacity, int64_t
   return OB_NOT_IMPLEMENT;
 }
 
+int ObTextRetrievalDaaTTokenIter::peek_ids(const ObDocIdExt *&ids, int64_t &count)
+{
+  int ret = OB_SUCCESS;
+  ids = nullptr;
+  count = 0;
+  while (OB_SUCC(ret) && (cur_idx_ < 0 || cur_idx_ >= count_)) {
+    cur_idx_ = count_ - 1;
+    ret = get_next_row();
+  }
+  if (OB_SUCC(ret)) {
+    ids = doc_id_.get_data() + cur_idx_;
+    count = count_ - cur_idx_;
+  }
+  return ret;
+}
+
 int ObTextRetrievalDaaTTokenIter::advance_to(const ObDatum &id_datum)
 {
   int ret = OB_SUCCESS;

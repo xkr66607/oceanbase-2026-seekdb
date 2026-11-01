@@ -134,6 +134,8 @@ public:
   virtual int get_curr_id(const ObDatum *&id_datum) const override;
 public:
   int get_token_doc_cnt(int64_t &token_doc_cnt) const { return token_iter_->get_token_doc_cnt(token_doc_cnt); }
+  int peek_ids(const ObDocIdExt *&ids, int64_t &count);
+  void consume_ids(const int64_t count) { OB_ASSERT(count >= 0 && cur_idx_ + count <= count_); cur_idx_ += count; }
   virtual int get_dim_max_score(double &score) override {
     int ret = OB_SUCCESS;
     score = token_iter_->get_max_token_relevance();

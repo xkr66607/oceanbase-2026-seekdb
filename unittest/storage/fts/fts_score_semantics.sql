@@ -47,3 +47,19 @@ PREPARE many_query FROM 'SELECT COUNT(*) FROM score_docs WHERE MATCH(body_en) AG
 EXECUTE many_query USING @many_terms;
 DEALLOCATE PREPARE many_query;
 DROP TABLE score_docs;
+DROP TABLE IF EXISTS batch_docs;
+CREATE TABLE batch_docs(id INT PRIMARY KEY, body TEXT);
+INSERT INTO batch_docs WITH RECURSIVE seq(n) AS
+ (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 769)
+ SELECT n, CONCAT(CASE WHEN MOD(n,3)=0 THEN 'alpha beta' WHEN MOD(n,3)=1 THEN 'alpha' ELSE 'beta' END,
+   CASE WHEN MOD(n,5)=0 THEN ' gamma' ELSE '' END,
+   CASE WHEN MOD(n,7)=0 THEN ' delta' ELSE '' END) FROM seq;
+CREATE FULLTEXT INDEX batch_beng ON batch_docs(body) WITH PARSER beng;
+SELECT COUNT(*), SUM(id), MIN(id), MAX(id) FROM batch_docs WHERE MATCH(body) AGAINST('alpha beta');
+SELECT GROUP_CONCAT(id ORDER BY id) FROM batch_docs WHERE MATCH(body) AGAINST('alpha beta');
+SELECT COUNT(*), SUM(id) FROM batch_docs WHERE MATCH(body) AGAINST('alpha');
+SELECT COUNT(*), SUM(id) FROM batch_docs WHERE MATCH(body) AGAINST('beta');
+SELECT GROUP_CONCAT(id ORDER BY id) FROM batch_docs WHERE MATCH(body) AGAINST('alpha beta gamma');
+SELECT GROUP_CONCAT(id ORDER BY id) FROM batch_docs WHERE MATCH(body) AGAINST('alpha beta gamma delta');
+SELECT COUNT(*), SUM(id) FROM batch_docs WHERE MATCH(body) AGAINST('alpha missingqqq');
+DROP TABLE batch_docs;
