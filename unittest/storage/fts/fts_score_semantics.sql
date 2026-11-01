@@ -10,6 +10,9 @@ SELECT TOKENIZE('hello WORLD 中文', 'ngram');
 SELECT TOKENIZE('hello WORLD 中文', 'ngram', '[]');
 SELECT TOKENIZE('hello WORLD 中文', 'ngram2');
 SELECT TOKENIZE('hello WORLD 中文', 'ngram2', '[]');
+SELECT TOKENIZE(CAST(TOKENIZE('Alpha Beta Gamma', 'beng') AS CHAR), 'beng');
+SELECT TOKENIZE(REPEAT('Alpha WORLD 中文 😀 ', 20), 'ik'),
+ TOKENIZE(REPEAT('Beta WORLD 中文 ', 500), 'beng', '[{"output":"all"}]');
 CREATE DATABASE IF NOT EXISTS fts_score_regression;
 USE fts_score_regression;
 DROP TABLE IF EXISTS score_docs;
@@ -76,7 +79,57 @@ SELECT COUNT(*), SUM(id) FROM batch_docs WHERE MATCH(body) AGAINST('alpha missin
 SELECT id FROM batch_docs ORDER BY body COLLATE utf8mb4_general_ci DESC, id;
 SELECT id, CAST(MATCH(body) AGAINST('alpha beta gamma delta') AS DECIMAL(20,12)) AS relevance
  FROM batch_docs WHERE MATCH(body) AGAINST('alpha beta gamma delta') ORDER BY relevance DESC, id LIMIT 20;
+SELECT GROUP_CONCAT(CAST(relevance AS DECIMAL(20,12)) ORDER BY relevance)
+ FROM (SELECT id, MATCH(body) AGAINST('alpha beta gamma') AS relevance FROM batch_docs
+ WHERE MATCH(body) AGAINST('alpha beta gamma') ORDER BY relevance DESC LIMIT 20) ranked;
+SELECT GROUP_CONCAT(CAST(relevance AS DECIMAL(20,12)) ORDER BY relevance)
+ FROM (SELECT id, MATCH(body) AGAINST('gamma delta') AS relevance FROM batch_docs
+ WHERE MATCH(body) AGAINST('gamma delta') ORDER BY relevance DESC LIMIT 17 OFFSET 13) ranked;
+SELECT COUNT(*) FROM (SELECT id FROM batch_docs WHERE MATCH(body) AGAINST('missingqqq') LIMIT 20) ranked;
+SELECT COUNT(*) FROM (SELECT id FROM batch_docs WHERE MATCH(body) AGAINST('alpha beta gamma') LIMIT 0) ranked;
+PREPARE ranked_query FROM 'SELECT GROUP_CONCAT(CAST(relevance AS DECIMAL(20,12)) ORDER BY relevance) FROM (SELECT id, MATCH(body) AGAINST(?) AS relevance FROM batch_docs WHERE MATCH(body) AGAINST(?) ORDER BY relevance DESC LIMIT 20) ranked';
+SET @query = 'alpha';
+EXECUTE ranked_query USING @query, @query;
+SET @query = 'alpha beta';
+EXECUTE ranked_query USING @query, @query;
+SET @query = 'alpha beta gamma';
+EXECUTE ranked_query USING @query, @query;
+SET @query = 'alpha beta gamma delta';
+EXECUTE ranked_query USING @query, @query;
+SET @query = 'missingqqq';
+EXECUTE ranked_query USING @query, @query;
+SET @query = 'alpha beta gamma';
+EXECUTE ranked_query USING @query, @query;
+DEALLOCATE PREPARE ranked_query;
+SELECT COUNT(*), SUM(checked.body LIKE '%gamma%' OR checked.body LIKE '%delta%')
+ FROM (SELECT id FROM batch_docs WHERE MATCH(body) AGAINST('gamma delta') LIMIT 20) ranked
+ JOIN batch_docs checked ON checked.id = ranked.id;
+SELECT COUNT(*), SUM(checked.body LIKE '%gamma%' AND checked.body NOT LIKE '%delta%')
+ FROM (SELECT id FROM batch_docs WHERE MATCH(body) AGAINST('+gamma -delta' IN BOOLEAN MODE) LIMIT 20) ranked
+ JOIN batch_docs checked ON checked.id = ranked.id;
 DROP TABLE batch_docs;
+DROP TABLE IF EXISTS rank_docs;
+CREATE TABLE rank_docs(id INT PRIMARY KEY, body TEXT);
+INSERT INTO rank_docs WITH RECURSIVE seq(n) AS
+ (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 321)
+ SELECT n, CONCAT('alpha beta gamma ', REPEAT('padding ', n)) FROM seq;
+CREATE FULLTEXT INDEX unique_rank_beng ON rank_docs(body) WITH PARSER beng;
+SELECT COUNT(*), COUNT(DISTINCT MATCH(body) AGAINST('alpha beta gamma')) FROM rank_docs;
+PREPARE unique_ranked_query FROM 'SELECT GROUP_CONCAT(CONCAT(id, ":", CAST(relevance AS DECIMAL(20,12))) ORDER BY id) FROM (SELECT id, MATCH(body) AGAINST(?) AS relevance FROM rank_docs WHERE MATCH(body) AGAINST(?) ORDER BY relevance DESC LIMIT 20 OFFSET 13) ranked';
+SET @query = 'alpha';
+EXECUTE unique_ranked_query USING @query, @query;
+SET @query = 'alpha beta';
+EXECUTE unique_ranked_query USING @query, @query;
+SET @query = 'alpha beta gamma';
+EXECUTE unique_ranked_query USING @query, @query;
+SET @query = 'alpha beta gamma missingqqq';
+EXECUTE unique_ranked_query USING @query, @query;
+SET @query = 'alpha beta gamma';
+EXECUTE unique_ranked_query USING @query, @query;
+DEALLOCATE PREPARE unique_ranked_query;
+SELECT COUNT(*) FROM (SELECT id FROM rank_docs
+ WHERE MATCH(body) AGAINST('alpha beta gamma') > 100 ORDER BY MATCH(body) AGAINST('alpha beta gamma') DESC LIMIT 20) ranked;
+DROP TABLE rank_docs;
 DROP TABLE IF EXISTS sort_docs;
 CREATE TABLE sort_docs(id INT PRIMARY KEY, value VARCHAR(64) COLLATE utf8mb4_general_ci);
 INSERT INTO sort_docs WITH RECURSIVE seq(n) AS

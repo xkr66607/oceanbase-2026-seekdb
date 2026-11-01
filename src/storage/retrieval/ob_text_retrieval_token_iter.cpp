@@ -574,6 +574,18 @@ int ObTextRetrievalDaaTTokenIter::peek_ids(const ObDocIdExt *&ids, int64_t &coun
   return ret;
 }
 
+int ObTextRetrievalDaaTTokenIter::peek_scored_ids(
+    const ObDocIdExt *&ids, const double *&scores, int64_t &count)
+{
+  ids = nullptr;
+  scores = nullptr;
+  count = 0;
+  if (nullptr == relevance_expr_) return OB_INVALID_ARGUMENT;
+  const int ret = peek_ids(ids, count);
+  if (OB_SUCCESS == ret) scores = relevance_.get_data() + cur_idx_;
+  return ret;
+}
+
 int ObTextRetrievalDaaTTokenIter::advance_to(const ObDatum &id_datum)
 {
   int ret = OB_SUCCESS;

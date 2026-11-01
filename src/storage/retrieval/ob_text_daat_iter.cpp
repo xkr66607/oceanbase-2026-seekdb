@@ -174,7 +174,7 @@ int ObTextDaaTIter::get_next_rows(const int64_t capacity, int64_t &count)
 
 ObTextBMWIter::ObTextBMWIter()
   : ObSRBMWIterImpl(),
-    bm25_param_estimator_() {}
+    bm25_param_estimator_(), small_topk_candidate_(false) {}
 
 void ObTextBMWIter::reuse(const bool switch_tablet)
 {
@@ -189,6 +189,7 @@ void ObTextBMWIter::reuse(const bool switch_tablet)
 
 void ObTextBMWIter::reset()
 {
+  small_topk_candidate_ = false;
   bm25_param_estimator_.reset();
   if (OB_NOT_NULL(dim_iters_)) {
     for (int64_t i = 0; i < dim_iters_->count(); ++i) {
@@ -208,6 +209,12 @@ int ObTextBMWIter::init(const ObTextDaaTParam &param)
                                            *param.allocator_, *param.relevance_collector_))) {
   } else if (nullptr != param.base_param_->relevance_expr_
              && OB_FAIL(bm25_param_estimator_.init(param.bm25_param_est_ctx_))) {
+  } else {
+    small_topk_candidate_ = sql::NATURAL_LANGUAGE_MODE == param.mode_flag_
+        && !param.function_lookup_mode_
+        && nullptr == param.base_param_->dim_weights_
+        && nullptr != param.base_param_->relevance_expr_
+        && param.dim_iters_->count() > 0 && param.dim_iters_->count() <= 3;
   }
   return ret;
 }
@@ -222,10 +229,96 @@ int ObTextBMWIter::get_next_rows(const int64_t capacity, int64_t &count)
   } else if (OB_FAIL(bm25_param_estimator_.do_estimation(*iter_param_->eval_ctx_))) {
   }
 
+  // Small collections favor sequential batch scoring over per-document WAND
+  // maintenance. Larger collections retain block-max skipping.
+  if (OB_SUCC(ret) && small_topk_candidate_ && BMWStatus::MAX_STATUS == status_
+      && dim_iters_->count() > 0 && dim_iters_->count() <= 3
+      && iter_param_->eval_ctx_->is_vectorized()
+      && bm25_param_estimator_.get_total_doc_cnt() <= 64 * 1024) {
+    ret = materialize_small_topk();
+  }
+
   if (FAILEDx(ObSRBMWIterImpl::get_next_rows(capacity, count))) {
     if (OB_UNLIKELY(OB_ITER_END != ret)) {
     }
   }
+  return ret;
+}
+
+int ObTextBMWIter::materialize_small_topk()
+{
+  int ret = OB_SUCCESS;
+  const int64_t dims = dim_iters_->count();
+  const auto &meta = iter_param_->id_proj_expr_->datum_meta_;
+  const bool binary_ids = ObVarcharType == meta.type_ && CS_TYPE_BINARY == meta.cs_type_;
+  ObTextRetrievalBlockMaxIter *streams[3] = {};
+  bool ended[3] = {};
+  for (int64_t i = 0; i < dims; ++i) {
+    streams[i] = static_cast<ObTextRetrievalBlockMaxIter *>(dim_iters_->at(i));
+  }
+  while (OB_SUCC(ret) && top_k_count_ > 0) {
+    const ObDocIdExt *ids[3] = {};
+    const double *scores[3] = {};
+    int64_t available[3] = {}, consumed[3] = {};
+    int64_t total_available = 0;
+    for (int64_t i = 0; OB_SUCC(ret) && i < dims; ++i) {
+      if (!ended[i]) {
+        ret = streams[i]->peek_scored_ids(ids[i], scores[i], available[i]);
+        if (OB_ITER_END == ret) { ended[i] = true; ret = OB_SUCCESS; }
+        total_available += available[i];
+      }
+    }
+    if (OB_FAIL(ret) || total_available == 0) break;
+    while (OB_SUCC(ret)) {
+      int64_t winner = -1;
+      unsigned equal_mask = 0;
+      bool refill = false;
+      for (int64_t i = 0; OB_SUCC(ret) && i < dims; ++i) {
+        if (consumed[i] == available[i]) {
+          if (!ended[i]) { refill = true; break; }
+        } else if (winner < 0) {
+          winner = i;
+          equal_mask = 1U << i;
+        } else {
+          int cmp = 0;
+          const ObDatum &left = ids[i][consumed[i]].get_datum();
+          const ObDatum &right = ids[winner][consumed[winner]].get_datum();
+          if (binary_ids && !left.is_ext() && !right.is_ext()) {
+            ret = compare_binary_retrieval_ids(left, right, cmp, nullptr);
+          } else {
+            ret = domain_id_cmp_.compare(left, right, cmp);
+          }
+          if (OB_FAIL(ret)) {
+          } else if (cmp < 0) {
+            winner = i;
+            equal_mask = 1U << i;
+          } else if (cmp == 0) {
+            equal_mask |= 1U << i;
+          }
+        }
+      }
+      if (OB_FAIL(ret) || refill || winner < 0) break;
+      // The legacy <=3-way simple merger resolves equal IDs in ascending
+      // iterator order. Preserve its exact floating-point addition order.
+      for (int64_t i = 0; OB_SUCC(ret) && i < dims; ++i) {
+        if (equal_mask & (1U << i)) {
+          ret = relevance_collector_->collect_one_dim(i, scores[i][consumed[i]]);
+        }
+      }
+      double relevance = 0;
+      bool valid = false;
+      if (OB_FAIL(ret)) {
+      } else if (OB_FAIL(relevance_collector_->get_result(relevance, valid))) {
+      } else if (valid && OB_FAIL(process_collected_row(
+                     ids[winner][consumed[winner]].get_datum(), relevance))) {
+      }
+      for (int64_t i = 0; i < dims; ++i) if (equal_mask & (1U << i)) ++consumed[i];
+    }
+    for (int64_t i = 0; i < dims; ++i) {
+      if (consumed[i] > 0) streams[i]->consume_ids(consumed[i]);
+    }
+  }
+  if (OB_SUCC(ret)) status_ = BMWStatus::FINISHED;
   return ret;
 }
 

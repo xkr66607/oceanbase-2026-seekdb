@@ -348,5 +348,30 @@ TEST(FTSHotPath, IdenticalUtf8KeysMatchOriginalCollationForArbitraryBytes)
     }
   }
 }
+TEST(FTSHotPath, CanonicalIKDefaultsMatchValidatedJsonForReusedProperties)
+{
+  ObFTParser parser;
+  ASSERT_EQ(OB_SUCCESS, parser.parse_from_str("ik.1", 4));
+  for (bool reused : {false, true}) {
+    ObFTParserProperty fast, reference;
+    if (reused) {
+      fast.ik_mode_smart_ = false;
+      fast.min_token_size_ = 17;
+      fast.max_token_size_ = 31;
+      fast.dict_table_ = ObString::make_string("previous_dictionary");
+      fast.stopword_table_ = ObString::make_string("previous_stopwords");
+      fast.quantifier_table_ = ObString::make_string("previous_quantifiers");
+    }
+    reference = fast;
+    ASSERT_EQ(OB_SUCCESS, fast.parse_for_parser_helper(parser,
+        ObString::make_string("{\"ik_mode\":\"smart\"}")));
+    ASSERT_EQ(OB_SUCCESS, reference.parse_for_parser_helper(parser,
+        ObString::make_string(" { \"ik_mode\" : \"smart\" } ")));
+    EXPECT_TRUE(fast.is_equal(reference));
+    ASSERT_EQ(OB_SUCCESS, fast.parse_for_parser_helper(parser,
+        ObString::make_string("{\"ik_mode\":\"max_word\"}")));
+    EXPECT_FALSE(fast.ik_mode_smart_);
+  }
+}
 } // namespace storage
 } // namespace oceanbase

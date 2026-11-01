@@ -37,7 +37,11 @@ inline int compare_binary_retrieval_ids(const common::ObDatum &lhs,
   }
   // CS_TYPE_BINARY compares bytes and then lengths; it does not ignore spaces.
   const uint32_t len = MIN(lhs.len_, rhs.len_);
-  cmp_ret = len == 0 ? 0 : MEMCMP(lhs.ptr_, rhs.ptr_, len);
+  // Expose the common fixed key width to the compiler's optimized memcmp.
+  // Other binary strings retain the same variable-length comparison.
+  cmp_ret = len == 0 ? 0 : len == sizeof(common::ObDocId)
+      ? MEMCMP(lhs.ptr_, rhs.ptr_, sizeof(common::ObDocId))
+      : MEMCMP(lhs.ptr_, rhs.ptr_, len);
   if (cmp_ret == 0) {
     cmp_ret = (lhs.len_ > rhs.len_) - (lhs.len_ < rhs.len_);
   }

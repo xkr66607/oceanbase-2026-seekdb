@@ -88,8 +88,10 @@ public:
 protected:
   virtual int get_next_rows(const int64_t capacity, int64_t &count) override;
   virtual int init_before_wand_process() override;
+  int materialize_small_topk();
 protected:
   ObBM25ParamEstimator bm25_param_estimator_;
+  bool small_topk_candidate_;
 private:
   DISALLOW_COPY_AND_ASSIGN(ObTextBMWIter);
 };
