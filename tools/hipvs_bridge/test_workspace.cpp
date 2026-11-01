@@ -17,8 +17,12 @@ int main()
   std::vector<float> base(n * dim);
   for (float &v : base) v = random(generator);
   if (seekdb_cuvs_build(nullptr, n, dim) != nullptr) return 1;
+  std::vector<float> probes(base.begin(), base.begin() + 17 * dim);
   void *index = seekdb_cuvs_build(base.data(), n, dim);
   if (!index) return 2;
+  // The bridge must own/reference its device copy after the caller frees FP32 input.
+  base.clear();
+  base.shrink_to_fit();
   std::atomic<int> errors{0};
   auto check = [&]() {
     for (int repeat = 0; repeat < 3; ++repeat) {
@@ -27,7 +31,7 @@ int main()
           std::vector<unsigned> ids(nq * k);
           std::vector<float> distances(nq * k);
           float *out_distances = repeat == 1 ? nullptr : distances.data();
-          if (seekdb_cuvs_search(index, base.data(), nq, k, ids.data(), out_distances)) {
+          if (seekdb_cuvs_search(index, probes.data(), nq, k, ids.data(), out_distances)) {
             ++errors; continue;
           }
           for (long q = 0; q < nq; ++q) {
@@ -48,11 +52,11 @@ int main()
   std::thread first(check), second(check);
   first.join(); second.join();
   unsigned ids[10];
-  if (!seekdb_cuvs_search(index, base.data(), 0, 10, ids, nullptr)) ++errors;
-  if (!seekdb_cuvs_search(index, base.data(), std::numeric_limits<long>::max(), 10, ids, nullptr)) ++errors;
-  if (!seekdb_cuvs_search(index, base.data(), 1, n + 1, ids, nullptr)) ++errors;
+  if (!seekdb_cuvs_search(index, probes.data(), 0, 10, ids, nullptr)) ++errors;
+  if (!seekdb_cuvs_search(index, probes.data(), std::numeric_limits<long>::max(), 10, ids, nullptr)) ++errors;
+  if (!seekdb_cuvs_search(index, probes.data(), 1, n + 1, ids, nullptr)) ++errors;
   // Invalid calls must not poison the next valid query.
-  if (seekdb_cuvs_search(index, base.data(), 1, 10, ids, nullptr) || ids[0] != 0) ++errors;
+  if (seekdb_cuvs_search(index, probes.data(), 1, 10, ids, nullptr) || ids[0] != 0) ++errors;
   seekdb_cuvs_free(index);
   std::printf("workspace GPU regression: errors=%d\n", errors.load());
   return errors ? 3 : 0;

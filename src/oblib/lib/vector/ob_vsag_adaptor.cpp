@@ -17,6 +17,7 @@
 #define USING_LOG_PREFIX LIB
 
 #include "ob_vsag_adaptor.h"
+#include "cuvs_task_executor.h"
 #include <map>
 #include <set>
 #include <mutex>
@@ -79,6 +80,10 @@ using namespace vsag;
 // runs seekdb's real vector-adaptor data path on the GPU. PoC: single writer per
 // index, results allocated with the handle's allocator (drop-in with VSAG path).
 namespace {
+static CuvsTaskExecutor &ob_cuvs_executor() {
+  static CuvsTaskExecutor executor;
+  return executor;
+}
 struct ObCuvsEntry {
   std::shared_ptr<void> bridge_;// opaque handle from seekdb_cuvs_build
   int dim_ = 0;
@@ -143,14 +148,11 @@ static void *ob_cuvs_build_job(void *arg) {
   j->out = seekdb_cuvs_build(j->base, j->n, j->dim);
   return nullptr;
 }
-// cuVS overflows the small OB worker/DDL stack, so builds run on a 32MB pthread.
+// cuVS overflows the small OB worker/DDL stack, so builds run on a resident 32MB pthread.
 static std::shared_ptr<void> ob_cuvs_build_big_stack(const float *base, long n, long dim) {
   ObCuvsBuildJob job{base, n, dim, nullptr};
-  pthread_t tid; pthread_attr_t attr; pthread_attr_init(&attr);
-  pthread_attr_setstacksize(&attr, 32UL * 1024 * 1024);
-  if (pthread_create(&tid, &attr, ob_cuvs_build_job, &job) == 0) { pthread_join(tid, nullptr); }
-  pthread_attr_destroy(&attr);
-  return ob_cuvs_wrap(job.out);
+  const bool dispatched = ob_cuvs_executor().run(ob_cuvs_build_job, &job);
+  return dispatched ? ob_cuvs_wrap(job.out) : std::shared_ptr<void>();
 }
 static void ob_cuvs_register(void *key, const float *vectors, const int64_t *ids,
                              int dim, int size) {
@@ -198,7 +200,7 @@ struct ObCuvsJob {
   bool need_build; std::vector<unsigned> *off; std::vector<float> *dst;
   int rc_; bool built_;
 };
-// Runs on a dedicated large-stack pthread: cuVS CAGRA build/search overflow the
+// Runs on the resident large-stack thread: cuVS CAGRA build/search overflow the
 // small (~1.5MB) OB worker-thread stack.
 static void *ob_cuvs_job(void *arg) {
   ObCuvsJob *j = static_cast<ObCuvsJob *>(arg);
@@ -206,7 +208,11 @@ static void *ob_cuvs_job(void *arg) {
     void *nb = seekdb_cuvs_build(j->ent->buf_vecs_.data(), static_cast<long>(j->n),
                                  static_cast<long>(j->dim));
     if (nb != nullptr) {
-      j->ent->bridge_ = ob_cuvs_wrap(nb); j->ent->built_n_ = j->n; j->ent->ids_ = j->ent->buf_ids_;
+      auto bridge = ob_cuvs_wrap(nb);
+      std::vector<int64_t> ids(j->ent->buf_ids_);
+      j->ent->ids_.swap(ids);
+      j->ent->bridge_ = std::move(bridge);
+      j->ent->built_n_ = j->n;
       j->built_ = true;
     }
   }
@@ -233,7 +239,11 @@ static void *ob_cuvs_batch_job(void *arg) {
     void *nb = seekdb_cuvs_build(j->ent->buf_vecs_.data(), static_cast<long>(j->n),
                                  static_cast<long>(j->ent->dim_));
     if (nb != nullptr) {
-      j->ent->bridge_ = ob_cuvs_wrap(nb); j->ent->built_n_ = j->n; j->ent->ids_ = j->ent->buf_ids_;
+      auto bridge = ob_cuvs_wrap(nb);
+      std::vector<int64_t> ids(j->ent->buf_ids_);
+      j->ent->ids_.swap(ids);
+      j->ent->bridge_ = std::move(bridge);
+      j->ent->built_n_ = j->n;
       j->built_ = true;
     }
   }
@@ -245,7 +255,7 @@ static void *ob_cuvs_batch_job(void *arg) {
 }
 
 // [BATCH one-shot] Build a CAGRA over raw base + batch-search nq queries + free,
-// all on a 32MB-stack pthread (cuVS overflows the small PL/worker stack). Used by
+// all on a resident 32MB-stack pthread (cuVS overflows the small PL/worker stack). Used by
 // dbms_vector.batch_knn, which reads vectors from SQL (no add_index registry).
 struct ObCuvsRawBatchJob {
   const float *base; long n; long dim; const float *query; long nq; long topk;
@@ -276,19 +286,16 @@ static bool ob_cuvs_try_search(void *key, vsag::Allocator *alloc,
   ObCuvsEntry *ent = it->second;
   // Lazily (re)build the GPU CAGRA index when there are enough points and either
   // nothing is built yet or the buffer grew materially (>=2x). Build+search run on
-  // a 32MB-stack pthread (cuVS overflows the OB worker stack otherwise).
+  // a resident 32MB-stack pthread (cuVS overflows the OB worker stack otherwise).
   const size_t n = ent->buf_ids_.size();
   const bool need_build =
       (n >= OB_CUVS_MIN_PTS && (ent->bridge_ == nullptr || n >= ent->built_n_ * 2));
   std::vector<unsigned> off(topk);
   std::vector<float> dst(topk);
   ObCuvsJob job{ent, query, topk, static_cast<int>(ent->dim_), n, need_build, &off, &dst, -1, false};
-  pthread_t tid; pthread_attr_t attr; pthread_attr_init(&attr);
-  pthread_attr_setstacksize(&attr, 32UL * 1024 * 1024);
-  if (pthread_create(&tid, &attr, ob_cuvs_job, &job) == 0) { pthread_join(tid, nullptr); }
-  pthread_attr_destroy(&attr);
+  const bool dispatched = ob_cuvs_executor().run(ob_cuvs_job, &job);
   if (job.built_) { ob_vsag_trace("cuvs_build", key, static_cast<long>(ent->dim_), static_cast<long>(n)); }
-  if (ent->bridge_ == nullptr || job.rc_ != 0) { return false; }
+  if (!dispatched || ent->bridge_ == nullptr || job.rc_ != 0) { return false; }
   // Post-filter: cuVS returned UNFILTERED top-k. Apply the query's row filter
   // (WHERE predicate / deleted rows) with the SAME semantics VSAG uses: a row is
   // valid iff reverse_filter ? test(vid) : !test(vid). If ANY of the top-k is
@@ -347,13 +354,7 @@ static void *ob_cuvs_snapshot_job(void *arg) {
   return nullptr;
 }
 static bool ob_cuvs_snapshot_big_stack(ObCuvsSnapshotJob &job) {
-  pthread_t thread;
-  pthread_attr_t attr;
-  if (pthread_attr_init(&attr) != 0) { return false; }
-  int rc = pthread_attr_setstacksize(&attr, 32UL * 1024 * 1024);
-  if (rc == 0) { rc = pthread_create(&thread, &attr, ob_cuvs_snapshot_job, &job); }
-  pthread_attr_destroy(&attr);
-  return rc == 0 && pthread_join(thread, nullptr) == 0 && job.rc_ == 0;
+  return ob_cuvs_executor().run(ob_cuvs_snapshot_job, &job) && job.rc_ == 0;
 }
 
 static bool ob_cuvs_write(std::ostream &out, const void *data, size_t bytes) {
@@ -2086,12 +2087,9 @@ long cuvs_knn_search_batch(void *key, const float *queries, long nq, long topk,
   std::vector<float> dst(static_cast<size_t>(nq) * topk);
   ObCuvsBatchJob job{ent, queries, nq, topk, n, need_build,
                      off.data(), dst.data(), 0, false};
-  pthread_t tid; pthread_attr_t attr; pthread_attr_init(&attr);
-  pthread_attr_setstacksize(&attr, 32UL * 1024 * 1024);
-  if (pthread_create(&tid, &attr, ob_cuvs_batch_job, &job) == 0) { pthread_join(tid, nullptr); }
-  pthread_attr_destroy(&attr);
+  const bool dispatched = ob_cuvs_executor().run(ob_cuvs_batch_job, &job);
   if (job.built_) { ob_vsag_trace("cuvs_batch_build", key, static_cast<long>(ent->dim_), static_cast<long>(n)); }
-  if (job.served_ != nq) { return 0; }
+  if (!dispatched || job.served_ != nq) { return 0; }
   for (long q = 0; q < nq; ++q) {
     for (long i = 0; i < topk; ++i) {
       const size_t p = static_cast<size_t>(q) * topk + i;
@@ -2107,7 +2105,7 @@ long cuvs_knn_search_batch(void *key, const float *queries, long nq, long topk,
 // [hipVS/cuVS] One-shot RAW batch ANN for dbms_vector.batch_knn: build CAGRA over
 // base (n x dim, row-major f32), batch-search nq queries in ONE GPU call, free.
 // out_ids/out_dist are caller-allocated [nq*topk]; out_ids get cuVS ROW OFFSETS
-// (0..n-1). Runs on a 32MB pthread. Returns nq on success, 0 on failure/disabled.
+// (0..n-1). Runs on the resident 32MB pthread. Returns nq on success, 0 on failure/disabled.
 long cuvs_batch_knn(const float *base, long n, long dim,
                     const float *query, long nq, long topk,
                     unsigned int *out_ids, float *out_dist)
@@ -2116,12 +2114,9 @@ long cuvs_batch_knn(const float *base, long n, long dim,
   if (base == nullptr || query == nullptr || out_ids == nullptr ||
       out_dist == nullptr || n <= 0 || dim <= 0 || nq <= 0 || topk <= 0) { return 0; }
   ObCuvsRawBatchJob job{base, n, dim, query, nq, topk, out_ids, out_dist, 0};
-  pthread_t tid; pthread_attr_t attr; pthread_attr_init(&attr);
-  pthread_attr_setstacksize(&attr, 32UL * 1024 * 1024);
-  if (pthread_create(&tid, &attr, ob_cuvs_raw_batch_job, &job) == 0) { pthread_join(tid, nullptr); }
-  pthread_attr_destroy(&attr);
+  const bool dispatched = ob_cuvs_executor().run(ob_cuvs_raw_batch_job, &job);
   ob_vsag_trace("cuvs_raw_batch", base, nq, topk);
-  return job.served_;
+  return dispatched ? job.served_ : 0;
 }
 
 // [hipVS/cuVS] Per-index opt-in hooks called by the plugin for lib=cuvs indexes.
