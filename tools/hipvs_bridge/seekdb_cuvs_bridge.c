@@ -13,6 +13,7 @@
 #include <stdint.h>
 #include <limits.h>
 #include <pthread.h>
+#include <string.h>
 
 typedef struct {
   cuvsResources_t        res;
@@ -24,9 +25,9 @@ typedef struct {
   cuvsCagraSearchParams_t sp;
   size_t default_itopk;
   float *query_buffer;
-  unsigned int *neighbor_buffer;
-  float *distance_buffer;
-  size_t query_bytes, neighbor_bytes, distance_bytes;
+  void *result_buffer;
+  void *result_host;
+  size_t query_bytes, result_bytes, host_bytes;
 } sk_cuvs_index;
 
 /* Retain small SQL-search workspaces, but do not retain large batch allocations. */
@@ -57,13 +58,13 @@ static void sk_release_workspace(sk_cuvs_index *h, int release_all)
     cuvsRMMFree(h->res, h->query_buffer, h->query_bytes);
     h->query_buffer = NULL; h->query_bytes = 0;
   }
-  if (h->neighbor_buffer && (release_all || h->neighbor_bytes > SK_CUVS_RETAIN_BYTES)) {
-    cuvsRMMFree(h->res, h->neighbor_buffer, h->neighbor_bytes);
-    h->neighbor_buffer = NULL; h->neighbor_bytes = 0;
+  if (h->result_buffer && (release_all || h->result_bytes > SK_CUVS_RETAIN_BYTES)) {
+    cuvsRMMFree(h->res, h->result_buffer, h->result_bytes);
+    h->result_buffer = NULL; h->result_bytes = 0;
   }
-  if (h->distance_buffer && (release_all || h->distance_bytes > SK_CUVS_RETAIN_BYTES)) {
-    cuvsRMMFree(h->res, h->distance_buffer, h->distance_bytes);
-    h->distance_buffer = NULL; h->distance_bytes = 0;
+  if (h->result_host && (release_all || h->host_bytes > SK_CUVS_RETAIN_BYTES)) {
+    cudaFreeHost(h->result_host);
+    h->result_host = NULL; h->host_bytes = 0;
   }
 }
 
@@ -105,15 +106,25 @@ int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
 {
   sk_cuvs_index* h = (sk_cuvs_index*)handle;
   size_t query_bytes, neighbor_bytes, distance_bytes;
-  if (!h || !query || !out_ids || topk > h->n ||
+  if (!h || !query || !out_ids || topk > h->n || topk > UINT_MAX / 4 ||
       sk_tensor_bytes(nq, h->dim, sizeof(float), &query_bytes) ||
       sk_tensor_bytes(nq, topk, sizeof(unsigned int), &neighbor_bytes) ||
-      sk_tensor_bytes(nq, topk, sizeof(float), &distance_bytes)) return 1;
+      sk_tensor_bytes(nq, topk, sizeof(float), &distance_bytes) ||
+      neighbor_bytes > SIZE_MAX - 15) return 1;
+  const size_t distance_offset = (neighbor_bytes + 15) & ~(size_t)15;
+  if (distance_bytes > SIZE_MAX - distance_offset) return 1;
+  const size_t result_bytes = distance_offset + distance_bytes;
   if (pthread_mutex_lock(&h->search_mutex) != 0) return 1;
   int rc = 0;
   if (sk_reserve(h->res, (void**)&h->query_buffer, &h->query_bytes, query_bytes)) { rc=10; goto done; }
-  if (sk_reserve(h->res, (void**)&h->neighbor_buffer, &h->neighbor_bytes, neighbor_bytes)) { rc=11; goto done; }
-  if (sk_reserve(h->res, (void**)&h->distance_buffer, &h->distance_bytes, distance_bytes)) { rc=12; goto done; }
+  if (sk_reserve(h->res, &h->result_buffer, &h->result_bytes, result_bytes)) { rc=11; goto done; }
+  if (out_dist && h->host_bytes < result_bytes) {
+    void *replacement = NULL;
+    if (cudaMallocHost(&replacement, result_bytes) != cudaSuccess) { rc=12; goto done; }
+    if (h->result_host) cudaFreeHost(h->result_host);
+    h->result_host = replacement;
+    h->host_bytes = result_bytes;
+  }
   if (cudaMemcpy(h->query_buffer, query, query_bytes, cudaMemcpyDefault) != cudaSuccess) { rc=13; goto done; }
   {
     DLManagedTensor qt = {0}, nt, dt;
@@ -121,25 +132,30 @@ int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
     qt.dl_tensor.data=h->query_buffer; qt.dl_tensor.device.device_type=kDLCUDA; qt.dl_tensor.device.device_id=0;
     qt.dl_tensor.ndim=2; qt.dl_tensor.dtype.code=kDLFloat; qt.dl_tensor.dtype.bits=32; qt.dl_tensor.dtype.lanes=1;
     qt.dl_tensor.shape=qs; qt.dl_tensor.strides=0; qt.dl_tensor.byte_offset=0;
-    nt=qt; nt.dl_tensor.data=h->neighbor_buffer; nt.dl_tensor.dtype.code=kDLUInt; nt.dl_tensor.shape=nsh;
-    dt=qt; dt.dl_tensor.data=h->distance_buffer; dt.dl_tensor.dtype.code=kDLFloat; dt.dl_tensor.shape=dsh;
+    nt=qt; nt.dl_tensor.data=h->result_buffer; nt.dl_tensor.dtype.code=kDLUInt; nt.dl_tensor.shape=nsh;
+    dt=qt; dt.dl_tensor.data=(char*)h->result_buffer + distance_offset; dt.dl_tensor.dtype.code=kDLFloat; dt.dl_tensor.shape=dsh;
     if (!h->sp) {
       if (cuvsCagraSearchParamsCreate(&h->sp) != CUVS_SUCCESS) { rc=14; goto done; }
       h->default_itopk = h->sp->itopk_size;
     }
-    {
-      /* Reset per call: a previous larger k must not change later search quality/cost. */
-      size_t required_itopk = (size_t)topk * 4;
-      if (required_itopk < 512) required_itopk = 512;
-      h->sp->itopk_size = required_itopk > h->default_itopk ? required_itopk : h->default_itopk;
-      h->sp->search_width = 4;
-    }
+    size_t required_itopk = (size_t)topk * 4;
+    if (required_itopk < 512) required_itopk = 512;
+    h->sp->itopk_size = required_itopk > h->default_itopk ? required_itopk : h->default_itopk;
+    h->sp->search_width = 4;
     cuvsFilter f; f.type=NO_FILTER; f.addr=(uintptr_t)0;
     if (cuvsCagraSearch(h->res, h->sp, h->idx, &qt, &nt, &dt, f) != CUVS_SUCCESS) { rc=15; goto done; }
-    if (cudaMemcpy(out_ids, h->neighbor_buffer, neighbor_bytes, cudaMemcpyDefault) != cudaSuccess) { rc=16; goto done; }
-    if (out_dist && cudaMemcpy(out_dist, h->distance_buffer, distance_bytes, cudaMemcpyDefault) != cudaSuccess) { rc=17; goto done; }
+    if (out_dist) {
+      // IDs and FP32 distances occupy one allocation with an aligned boundary.
+      // Download both in one transfer; only the two initialized regions are exposed.
+      if (cudaMemcpy(h->result_host, h->result_buffer, result_bytes, cudaMemcpyDefault) != cudaSuccess) { rc=16; goto done; }
+      memcpy(out_ids, h->result_host, neighbor_bytes);
+      memcpy(out_dist, (char*)h->result_host + distance_offset, distance_bytes);
+    } else {
+      if (cudaMemcpy(out_ids, h->result_buffer, neighbor_bytes, cudaMemcpyDefault) != cudaSuccess) { rc=16; goto done; }
+    }
   }
 done:
+  if (rc) cuvsStreamSync(h->res);
   sk_release_workspace(h, rc != 0);
   if (rc && h->sp) { cuvsCagraSearchParamsDestroy(h->sp); h->sp = NULL; }
   pthread_mutex_unlock(&h->search_mutex);

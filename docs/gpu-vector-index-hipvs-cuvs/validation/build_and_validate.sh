@@ -11,6 +11,11 @@ BRIDGE="$WORK_ROOT/libseekdb_cuvs_bridge.so"
 export HIPVS_ROOT ROCM_ROOT
 export LD_LIBRARY_PATH="$WORK_ROOT:$HIPVS_ROOT/lib:$ROCM_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 cd "$REPO"
+g++ -std=c++17 -O2 -pthread -DCUVS_EXECUTOR_STANDALONE -Isrc/oblib   unittest/oblib/vector/test_cuvs_task_executor.cpp -o "$WORK_ROOT/test_cuvs_executor"
+"$WORK_ROOT/test_cuvs_executor" 2>&1 | tee "$WORK_ROOT/executor.log"
+g++ -std=c++17 -O2 -pthread -DCUVS_SNAPSHOT_STANDALONE -Isrc/oblib \
+  unittest/oblib/vector/test_cuvs_snapshot_file.cpp -o "$WORK_ROOT/test_cuvs_snapshot"
+"$WORK_ROOT/test_cuvs_snapshot" 2>&1 | tee "$WORK_ROOT/snapshot-host.log"
 git merge-base --is-ancestor 634888d9b037153fa143d2c913ba4b25503e1d62 HEAD
 HIPVS_ROOT="$HIPVS_ROOT" ROCM_ROOT="$ROCM_ROOT" \
   tools/hipvs_bridge/build.sh "$BRIDGE" 2>&1 | tee "$WORK_ROOT/bridge-build.log"
