@@ -73,4 +73,18 @@ SELECT COUNT(*), SUM(id) FROM batch_docs WHERE MATCH(body) AGAINST('beta');
 SELECT GROUP_CONCAT(id ORDER BY id) FROM batch_docs WHERE MATCH(body) AGAINST('alpha beta gamma');
 SELECT GROUP_CONCAT(id ORDER BY id) FROM batch_docs WHERE MATCH(body) AGAINST('alpha beta gamma delta');
 SELECT COUNT(*), SUM(id) FROM batch_docs WHERE MATCH(body) AGAINST('alpha missingqqq');
+SELECT id FROM batch_docs ORDER BY body COLLATE utf8mb4_general_ci DESC, id;
+SELECT id, CAST(MATCH(body) AGAINST('alpha beta gamma delta') AS DECIMAL(20,12)) AS relevance
+ FROM batch_docs WHERE MATCH(body) AGAINST('alpha beta gamma delta') ORDER BY relevance DESC, id LIMIT 20;
 DROP TABLE batch_docs;
+DROP TABLE IF EXISTS sort_docs;
+CREATE TABLE sort_docs(id INT PRIMARY KEY, value VARCHAR(64) COLLATE utf8mb4_general_ci);
+INSERT INTO sort_docs WITH RECURSIVE seq(n) AS
+ (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 257)
+ SELECT n, CASE MOD(n,7) WHEN 0 THEN NULL WHEN 1 THEN 'a' WHEN 2 THEN 'A '
+ WHEN 3 THEN '中文' WHEN 4 THEN 'é' WHEN 5 THEN 'e' ELSE '😀' END FROM seq;
+SELECT id, value FROM sort_docs ORDER BY value, id DESC;
+SELECT id, value FROM sort_docs ORDER BY value COLLATE utf8mb4_bin DESC, id;
+SELECT id, ROW_NUMBER() OVER (PARTITION BY MOD(id,3) ORDER BY value DESC, id) AS ordinal
+ FROM sort_docs ORDER BY id;
+DROP TABLE sort_docs;

@@ -22,6 +22,8 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <tuple>
+#include "lib/utility/pdqsort.h"
 
 namespace oceanbase {
 namespace storage {
@@ -284,6 +286,65 @@ TEST(FTSHotPath, DefaultPropertiesMatchValidatedJsonAndPreserveReusedFields)
       ASSERT_EQ(OB_SUCCESS, fast.parse_for_parser_helper(parser, ObString()));
       ASSERT_EQ(OB_SUCCESS, reference.parse_for_parser_helper(parser, json));
       EXPECT_TRUE(fast.is_equal(reference)) << name << " reused=" << reused;
+    }
+  }
+}
+TEST(FTSHotPath, UpstreamPdqsortMatchesReferenceForCollatedRowPointers)
+{
+  using Row = std::tuple<bool, std::string, uint64_t>;
+  const std::vector<std::string> words = {"", "a", "A", "database", "数据库", "😀",
+      "full text", "full text ", "Straße", "strasse", "é", "e", std::string("a\0b", 3)};
+  uint64_t state = 7349;
+  for (int size : {0, 1, 2, 23, 24, 127, 128, 8192}) {
+    for (int pattern = 0; pattern < 4; ++pattern) {
+      std::vector<Row> rows;
+      for (int i = 0; i < size; ++i) {
+        state = state * 6364136223846793005ULL + 1;
+        rows.emplace_back(i % 13 == 0, pattern == 3 ? "database" : words[(state >> 32) % words.size()], i);
+      }
+      for (ObCollationType collation : {CS_TYPE_UTF8MB4_GENERAL_CI, CS_TYPE_UTF8MB4_BIN}) {
+        for (bool descending : {false, true}) {
+          auto compare = [collation, descending](const Row *left, const Row *right) {
+            if (std::get<0>(*left) != std::get<0>(*right)) return std::get<0>(*left);
+            if (!std::get<0>(*left)) {
+              const auto &a = std::get<1>(*left), &b = std::get<1>(*right);
+              const int cmp = ObCharset::strcmpsp(collation, a.data(), a.size(), b.data(), b.size(), false);
+              if (cmp != 0) return descending ? cmp > 0 : cmp < 0;
+            }
+            return std::get<2>(*left) < std::get<2>(*right);
+          };
+          std::vector<const Row *> actual;
+          for (const auto &row : rows) actual.push_back(&row);
+          if (pattern == 1 || pattern == 2) {
+            std::sort(actual.begin(), actual.end(), compare);
+            if (pattern == 2) std::reverse(actual.begin(), actual.end());
+          }
+          auto expected = actual;
+          std::sort(expected.begin(), expected.end(), compare);
+          ::pdqsort(actual.begin(), actual.end(), compare);
+          EXPECT_EQ(expected, actual) << "size=" << size << " pattern=" << pattern;
+        }
+      }
+    }
+  }
+}
+TEST(FTSHotPath, IdenticalUtf8KeysMatchOriginalCollationForArbitraryBytes)
+{
+  const auto *charset = ObCharset::get_charset(CS_TYPE_UTF8MB4_GENERAL_CI);
+  uint64_t state = 963;
+  for (int sample = 0; sample < 16384; ++sample) {
+    state = state * 6364136223846793005ULL + 1;
+    std::string left((state >> 32) % 80, '\0');
+    for (char &c : left) { state = state * 6364136223846793005ULL + 1; c = state >> 56; }
+    std::string right = left;
+    if (sample % 3 == 0) right += ' ';
+    if (sample % 5 == 0 && !right.empty()) right.back() ^= 0x20;
+    for (bool endspace : {false, true}) {
+      const int expected = charset->coll->strnncollsp(charset,
+          reinterpret_cast<const unsigned char *>(left.data()), left.size(),
+          reinterpret_cast<const unsigned char *>(right.data()), right.size(), endspace);
+      EXPECT_EQ(expected, ObCharset::strcmpsp(CS_TYPE_UTF8MB4_GENERAL_CI,
+          left.data(), left.size(), right.data(), right.size(), endspace));
     }
   }
 }
