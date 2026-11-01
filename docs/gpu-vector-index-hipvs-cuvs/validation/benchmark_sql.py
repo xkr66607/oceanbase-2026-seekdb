@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Development SQL benchmark. Does not replace the organizer's GPU profiler/evaluator."""
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -68,7 +69,11 @@ def main():
     connection = pymysql.connect(host=args.host, port=args.port, user=args.user,
         password=os.environ.get('SEEKDB_TEST_PASSWORD', ''), database=args.database,
         autocommit=True, connect_timeout=30, read_timeout=900, write_timeout=900)
-    report = {'label': args.label, 'library': args.library, 'rows': args.rows,
+    report = {'protocol_version': 1,
+              'base_sha256': hashlib.sha256(memoryview(np.ascontiguousarray(base, dtype='<f4'))).hexdigest(),
+              'query_sha256': hashlib.sha256(memoryview(np.ascontiguousarray(probes, dtype='<f4'))).hexdigest(),
+              'id_mapping': 'row*17+103',
+              'label': args.label, 'library': args.library, 'rows': args.rows,
               'dim': args.dim, 'nq': args.nq, 'seed': args.seed,
               'dataset': 'fvecs' if args.base_fvecs else 'synthetic',
               'scope': 'development SQL only; GPU path and resource gates require external profiling'}

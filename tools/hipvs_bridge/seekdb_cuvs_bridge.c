@@ -5,6 +5,7 @@
 #include <dlpack/dlpack.h>
 #ifdef __HIP_PLATFORM_AMD__
 #include <cuvs/cuda_runtime.h>
+#include <cuvs/library_types.h>
 #else
 #include <cuda_runtime.h>
 #endif
@@ -24,6 +25,8 @@ typedef struct {
   pthread_mutex_t search_mutex;
   cuvsCagraSearchParams_t sp;
   size_t default_itopk;
+  float *dataset_device;
+  size_t dataset_bytes;
   float *query_buffer;
   void *result_buffer;
   void *result_host;
@@ -68,6 +71,39 @@ static void sk_release_workspace(sk_cuvs_index *h, int release_all)
   }
 }
 
+/* Fixed hipVS IVF-PQ graph build with FP32 candidate refinement on device.
+ * The C wrapper copies these supplemental parameters before it launches work.
+ * The matrix-shape build heuristics remain in the fixed NVIDIA/AMD library.
+ */
+static cuvsError_t sk_build_ivfpq(sk_cuvs_index *h, DLManagedTensor *dataset, long n)
+{
+  // IVF-PQ requests intermediate_degree+1 neighbors. Its refinement needs
+  // additional candidates, so retain the fixed GPU NN-Descent builder for
+  // matrices too small for that request (including the existing 256-row limit).
+  if ((size_t)n <= h->ip->intermediate_graph_degree + 1) {
+    h->ip->build_algo = NN_DESCENT;
+    cuvsError_t status = cuvsCagraBuild(h->res, h->ip, dataset, h->idx);
+    h->ip->build_algo = IVF_PQ;
+    return status;
+  }
+  cuvsIvfPqSearchParams_t search = NULL;
+  if (cuvsIvfPqSearchParamsCreate(&search) != CUVS_SUCCESS) return CUVS_ERROR;
+  // Match the frozen library's n_lists=max(1,n/2000) heuristic for valid probes.
+  size_t lists = (size_t)n / 2000;
+  if (lists < 1) lists = 1;
+  search->n_probes = (uint32_t)(lists < 16 ? lists : 16);
+  search->lut_dtype = CUDA_R_32F;
+  search->internal_distance_dtype = CUDA_R_32F;
+  cuvsIvfPqParams params = {0};
+  params.ivf_pq_search_params = search;
+  params.refinement_rate = 2.0f;
+  h->ip->graph_build_params = &params;
+  cuvsError_t status = cuvsCagraBuild(h->res, h->ip, dataset, h->idx);
+  h->ip->graph_build_params = NULL;
+  cuvsIvfPqSearchParamsDestroy(search);
+  return status;
+}
+
 void* seekdb_cuvs_build(const float* base, long n, long dim)
 {
   size_t base_bytes;
@@ -84,17 +120,27 @@ void* seekdb_cuvs_build(const float* base, long n, long dim)
   dset.dl_tensor.shape = ds; dset.dl_tensor.strides = 0; dset.dl_tensor.byte_offset = 0;
 
   if (cuvsCagraIndexParamsCreate(&h->ip) != CUVS_SUCCESS) goto fail_res;
-  h->ip->build_algo = NN_DESCENT;
+  h->ip->build_algo = IVF_PQ;
   h->ip->graph_degree = 128;
   h->ip->intermediate_graph_degree = 256;
   h->ip->nn_descent_niter = 100;
   if (cuvsCagraIndexCreate(&h->idx)      != CUVS_SUCCESS) goto fail_ip;
-  if (cuvsCagraBuild(h->res, h->ip, &dset, h->idx) != CUVS_SUCCESS) goto fail_idx;
+  // Device input is essential: in this fixed library it selects GPU FP32
+  // refinement, rather than the host-input CPU-assisted refinement path.
+  h->dataset_bytes = base_bytes;
+  if (cuvsRMMAlloc(h->res, (void**)&h->dataset_device, base_bytes) != CUVS_SUCCESS) goto fail_idx;
+  if (cudaMemcpy(h->dataset_device, base, base_bytes, cudaMemcpyDefault) != cudaSuccess) goto fail_idx;
+  dset.dl_tensor.data = h->dataset_device;
+  dset.dl_tensor.device.device_type = kDLCUDA;
+  if (sk_build_ivfpq(h, &dset, n) != CUVS_SUCCESS || cuvsStreamSync(h->res) != CUVS_SUCCESS) goto fail_idx;
   if (pthread_mutex_init(&h->search_mutex, NULL) != 0) goto fail_idx;
   h->n = n; h->dim = dim;
   return h;
 
-fail_idx: cuvsCagraIndexDestroy(h->idx);
+fail_idx:
+  cuvsStreamSync(h->res);
+  cuvsCagraIndexDestroy(h->idx);
+  if (h->dataset_device) cuvsRMMFree(h->res, h->dataset_device, h->dataset_bytes);
 fail_ip:  cuvsCagraIndexParamsDestroy(h->ip);
 fail_res: cuvsResourcesDestroy(h->res); free(h);
   fprintf(stderr, "[seekdb_cuvs] build failed: %s\n", cuvsGetLastErrorText());
@@ -171,6 +217,7 @@ void seekdb_cuvs_free(void* handle)
   if (h->sp) cuvsCagraSearchParamsDestroy(h->sp);
   pthread_mutex_destroy(&h->search_mutex);
   cuvsCagraIndexDestroy(h->idx);
+  if (h->dataset_device) cuvsRMMFree(h->res, h->dataset_device, h->dataset_bytes);
   cuvsCagraIndexParamsDestroy(h->ip);
   cuvsResourcesDestroy(h->res);
   free(h);
