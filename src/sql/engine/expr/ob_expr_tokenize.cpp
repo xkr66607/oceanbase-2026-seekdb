@@ -375,6 +375,20 @@ int ObExprTokenize::parse_parser_properties(const ObExpr &expr,
 int ObExprTokenize::TokenizeParam::reform_parser_properties(const ObString &properties)
 {
   int ret = OB_SUCCESS;
+  if (properties.empty()) {
+    storage::ObFTParser parser;
+    if (OB_FAIL(parser.parse_from_str(parser_name_.ptr(), parser_name_.length()))) {
+      return ret;
+    }
+    // Defaults are immutable. Preserve custom-property validation below while
+    // avoiding a JSON object build/serialize/parse round trip for omitted options.
+    if (parser.is_ik()) {
+      properties_ = ObString::make_string("{\"ik_mode\":\"smart\"}");
+    } else {
+      properties_.reset();
+    }
+    return OB_SUCCESS;
+  }
   storage::ObFTParserJsonProps parser_properties;
 
   if (OB_FAIL(parser_properties.init())) {

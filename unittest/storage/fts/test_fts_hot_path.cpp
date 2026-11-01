@@ -14,6 +14,7 @@
 #include "storage/fts/dict/ob_ft_dat_dict.h"
 #include "storage/fts/ob_fts_stop_word.h"
 #include "data_plane/fts/ob_fts_parser_property.h"
+#include "data_plane/fts/ob_fts_parser_helper.h"
 #include "storage/retrieval/ob_sparse_retrieval_util.h"
 #include "share/text_analysis/ob_token_stream.h"
 #include <gtest/gtest.h>
@@ -172,6 +173,14 @@ TEST(FTSHotPath, BinaryIdsMatchGenericComparison)
     for (char &c : right) { state = state * 1664525U + 1013904223U; c = state >> 24; }
     if (sample % 7 == 0) right = left + " ";
     if (sample % 11 == 0) right = left;
+    const ObCharsetInfo *binary = ObCharset::get_charset(CS_TYPE_BINARY);
+    for (bool endspace : {false, true}) {
+      const int expected = binary->coll->strnncollsp(binary,
+          reinterpret_cast<const unsigned char *>(left.data()), left.size(),
+          reinterpret_cast<const unsigned char *>(right.data()), right.size(), endspace);
+      EXPECT_EQ(expected, ObCharset::strcmpsp(CS_TYPE_BINARY, left.data(), left.size(),
+          right.data(), right.size(), endspace));
+    }
     ObDatum lhs, rhs;
     lhs.set_string(left.data(), left.size());
     rhs.set_string(right.data(), right.size());
@@ -243,6 +252,39 @@ TEST(FTSHotPath, EnglishFastPathsMatchOriginalByteAndCharsetRules)
     }
     ASSERT_EQ(OB_ITER_END, ret);
     EXPECT_EQ(reference_english(doc, cs), actual);
+  }
+}
+TEST(FTSHotPath, DefaultPropertiesMatchValidatedJsonAndPreserveReusedFields)
+{
+  for (const char *name : {"space.1", "beng.1", "ngram.1", "ngram2.1"}) {
+    ObFTParser parser;
+    ASSERT_EQ(OB_SUCCESS, parser.parse_from_str(name, std::strlen(name)));
+    ObFTParserJsonProps props;
+    ASSERT_EQ(OB_SUCCESS, props.init());
+    ASSERT_EQ(OB_SUCCESS, props.rebuild_props_for_ddl(ObString::make_string(name),
+        CS_TYPE_UTF8MB4_BIN, false));
+    ObArenaAllocator allocator;
+    ObString json;
+    ASSERT_EQ(OB_SUCCESS, props.to_format_json(allocator, json));
+    ASSERT_FALSE(json.empty());
+    for (bool reused : {false, true}) {
+      ObFTParserProperty fast, reference;
+      if (reused) {
+        fast.min_token_size_ = 7;
+        fast.max_token_size_ = 9;
+        fast.ngram_token_size_ = 3;
+        fast.min_ngram_token_size_ = 2;
+        fast.max_ngram_token_size_ = 6;
+        fast.ik_mode_smart_ = false;
+        fast.dict_table_ = ObString::make_string("retained_dictionary");
+        fast.stopword_table_ = ObString::make_string("retained_stopwords");
+        fast.quantifier_table_ = ObString::make_string("retained_quantifiers");
+      }
+      reference = fast;
+      ASSERT_EQ(OB_SUCCESS, fast.parse_for_parser_helper(parser, ObString()));
+      ASSERT_EQ(OB_SUCCESS, reference.parse_for_parser_helper(parser, json));
+      EXPECT_TRUE(fast.is_equal(reference)) << name << " reused=" << reused;
+    }
   }
 }
 } // namespace storage

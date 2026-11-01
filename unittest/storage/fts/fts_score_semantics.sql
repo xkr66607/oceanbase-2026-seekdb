@@ -1,4 +1,15 @@
 SET NAMES utf8mb4;
+SELECT TOKENIZE('hello hello WORLD 中文', 'beng', '[{"output":"all"}]');
+SELECT TOKENIZE('OceanBase数据库全文索引', 'ik', '[{"output":"all"}]');
+SELECT TOKENIZE('OceanBase数据库全文索引', 'ik', '[{"additional_args":[{"ik_mode":"max_word"}]}]');
+SELECT TOKENIZE('hello WORLD small an elephant', 'beng', '[{"additional_args":[{"min_token_size":4}]}]');
+SELECT TOKENIZE('hello 中文', 'beng', '[]');
+SELECT TOKENIZE('hello WORLD 中文', 'space');
+SELECT TOKENIZE('hello WORLD 中文', 'space', '[]');
+SELECT TOKENIZE('hello WORLD 中文', 'ngram');
+SELECT TOKENIZE('hello WORLD 中文', 'ngram', '[]');
+SELECT TOKENIZE('hello WORLD 中文', 'ngram2');
+SELECT TOKENIZE('hello WORLD 中文', 'ngram2', '[]');
 CREATE DATABASE IF NOT EXISTS fts_score_regression;
 USE fts_score_regression;
 DROP TABLE IF EXISTS score_docs;
