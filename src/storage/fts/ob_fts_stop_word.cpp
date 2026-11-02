@@ -264,11 +264,9 @@ int ObAddWord::groupby_word(const ObFTWord &word, const int64_t word_freq)
       entry.first = word;
       entry.second += word_freq;
     };
-    ret = word_map_.atomic_refactored(word, increment);
-    if (OB_HASH_NOT_EXIST == ret) {
-      // Preserve the existing first-occurrence count.
-      ret = word_map_.set_refactored(word, 1/*word count*/);
-    }
+    // A single probe both inserts new words and updates existing frequencies.
+    // Preserve the original first-occurrence count and last key representation.
+    ret = word_map_.set_or_update(word, 1/*word count*/, increment);
   }
   return ret;
 }

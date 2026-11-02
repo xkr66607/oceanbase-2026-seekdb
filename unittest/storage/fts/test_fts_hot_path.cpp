@@ -12,10 +12,13 @@
  */
 
 #include "storage/fts/dict/ob_ft_dat_dict.h"
+#include "storage/fts/dict/ob_ft_trie.h"
 #include "storage/fts/ob_fts_stop_word.h"
+#include "storage/fts/ob_beng_ft_parser.h"
 #include "data_plane/fts/ob_fts_parser_property.h"
 #include "data_plane/fts/ob_fts_parser_helper.h"
 #include "storage/retrieval/ob_sparse_retrieval_util.h"
+#include "storage/blocksstable/encoding/ob_string_diff_decoder.h"
 #include "share/text_analysis/ob_token_stream.h"
 #include <gtest/gtest.h>
 #include <cstdlib>
@@ -68,6 +71,66 @@ TEST(FTSHotPath, OldPrimeAndNewPowerOfTwoDictionaryBuckets)
     EXPECT_EQ(OB_ENTRY_NOT_EXIST, map->find(missing, code));
     map->~ObArrayHashMap();
     std::free(buffer);
+  }
+}
+
+TEST(FTSHotPath, DirectUtf8DictionaryCodesPreserveTrieHitsAndFallbacks)
+{
+  ObArenaAllocator allocator("FTSCodesTest");
+  ObFTTrie<void> trie(allocator, CS_TYPE_UTF8MB4_BIN);
+  const std::vector<std::string> terms = {"a", "ab", "abc", "数据库", "数据", "中文",
+      "école", "Ä", "\xEF\xBF\xBF", "😀", "😀x", "𠀀", std::string("\0z", 2)};
+  for (const auto &term : terms) {
+    ASSERT_EQ(OB_SUCCESS, trie.insert(ObString(term.size(), term.data()), {}));
+  }
+  ObFTDATBuilder<void> builder(allocator);
+  ASSERT_EQ(OB_SUCCESS, builder.init(trie));
+  ASSERT_EQ(OB_SUCCESS, builder.build_from_trie(trie));
+  ObFTDAT *dat = nullptr;
+  size_t bytes = 0;
+  ASSERT_EQ(OB_SUCCESS, builder.get_mem_block(dat, bytes));
+  ObFTDATReader<void> reference(dat), accelerated(dat);
+  ASSERT_EQ(OB_SUCCESS, accelerated.init_utf8_codes(allocator));
+  ASSERT_EQ(OB_SUCCESS, accelerated.init_utf8_codes(allocator)); // idempotent
+  auto compare = [&](const ObString &word, ObDATrieHit &expected, ObDATrieHit &actual) {
+    const int ret = reference.match_with_hit(word, expected, expected);
+    EXPECT_EQ(ret, accelerated.match_with_hit(word, actual, actual));
+    EXPECT_TRUE(expected == actual);
+    EXPECT_EQ(expected.is_match(), actual.is_match());
+    EXPECT_EQ(expected.is_prefix(), actual.is_prefix());
+    // Also exercise distinct source and destination hit objects.
+    ObDATrieHit copied_expected(nullptr, 7), copied_actual(nullptr, 7);
+    EXPECT_EQ(reference.match_with_hit(word, expected, copied_expected),
+        accelerated.match_with_hit(word, actual, copied_actual));
+    EXPECT_TRUE(copied_expected == copied_actual);
+    EXPECT_EQ(copied_expected.is_match(), copied_actual.is_match());
+    EXPECT_EQ(copied_expected.is_prefix(), copied_actual.is_prefix());
+  };
+  for (const auto &term : terms) {
+    ObDATrieHit expected(nullptr, 0), actual(nullptr, 0);
+    for (size_t offset = 0; offset < term.size();) {
+      int64_t length = 0;
+      ASSERT_EQ(OB_SUCCESS, ObCharset::first_valid_char(CS_TYPE_UTF8MB4_BIN,
+          term.data() + offset, term.size() - offset, length));
+      compare(ObString(length, term.data() + offset), expected, actual);
+      offset += length;
+    }
+  }
+  // Every BMP character exercises both presence and absence; malformed,
+  // multi-character and supplementary sequences retain the original map path.
+  const auto *cs = ObCharset::get_charset(CS_TYPE_UTF8MB4_BIN);
+  for (uint32_t cp = 0; cp < 65536; ++cp) {
+    unsigned char bytes[8] = {};
+    const int len = cs->cset->wc_mb(cs, cp, bytes, bytes + sizeof(bytes));
+    if (len > 0) {
+      ObDATrieHit expected(nullptr, 0), actual(nullptr, 0);
+      compare(ObString(len, reinterpret_cast<char *>(bytes)), expected, actual);
+    }
+  }
+  for (const std::string word : {std::string("ab"), std::string("\xC0\xAF"),
+      std::string("\xE4\xB8"), std::string("\xED\xA0\x80"), std::string("\xFF")}) {
+    ObDATrieHit expected(nullptr, 0), actual(nullptr, 0);
+    compare(ObString(word.size(), word.data()), expected, actual);
   }
 }
 
@@ -371,6 +434,110 @@ TEST(FTSHotPath, CanonicalIKDefaultsMatchValidatedJsonForReusedProperties)
     ASSERT_EQ(OB_SUCCESS, fast.parse_for_parser_helper(parser,
         ObString::make_string("{\"ik_mode\":\"max_word\"}")));
     EXPECT_FALSE(fast.ik_mode_smart_);
+  }
+}
+
+TEST(FTSHotPath, EnglishBorrowedAndNormalizedTokensSurviveParserReset)
+{
+  ObArenaAllocator allocator("FTSBorrowTest");
+  const std::string document = "lower UPPER MiXeD database \xC3\x84\xC3\x96\xC3\x9C more WORDS";
+  ObFTParserParam param;
+  param.allocator_ = &allocator;
+  param.cs_ = ObCharset::get_charset(CS_TYPE_UTF8MB4_BIN);
+  param.fulltext_ = document.data();
+  param.ft_length_ = document.size();
+  const auto expected = reference_english(document, param.cs_);
+  std::vector<ObString> words;
+  {
+    ObBEngFTParser parser(allocator);
+    ASSERT_EQ(OB_SUCCESS, parser.init(&param));
+    int ret = OB_SUCCESS;
+    const char *word = nullptr;
+    int64_t len = 0, chars = 0, frequency = 0;
+    while ((ret = parser.get_next_token(word, len, chars, frequency)) == OB_SUCCESS) {
+      words.emplace_back(len, word);
+      EXPECT_EQ(1, frequency);
+    }
+    ASSERT_EQ(OB_ITER_END, ret);
+  }
+  ASSERT_EQ(expected.size(), words.size());
+  for (size_t i = 0; i < words.size(); ++i) {
+    EXPECT_EQ(expected[i], std::string(words[i].ptr(), words[i].length()));
+  }
+  // The first lowercase token should actually take the borrowing path.
+  EXPECT_EQ(document.data(), words.front().ptr());
+}
+
+TEST(FTSHotPath, BatchedStringDiffTemplatesMatchScalarDecoder)
+{
+  using namespace blocksstable;
+  for (int length : {1, 15, 16, 17, 127, 128, 129, 257}) {
+    for (bool hex : {false, true}) {
+      for (bool nulls : {false, true}) {
+        SCOPED_TRACE(std::to_string(length) + "/" + std::to_string(hex) + "/" + std::to_string(nulls));
+        constexpr int ROWS = 37;
+        std::vector<ObStringDiffHeader::DiffDesc> runs;
+        int diff_bytes = 0, common_bytes = 0;
+        for (int pos = 0; pos < length;) {
+          ObStringDiffHeader::DiffDesc run;
+          run.diff_ = runs.size() % 2;
+          run.count_ = std::min(1 + static_cast<int>(runs.size() % 11), length - pos);
+          (run.diff_ ? diff_bytes : common_bytes) += run.count_;
+          pos += run.count_;
+          runs.push_back(run);
+        }
+        const int cell_length = hex ? (diff_bytes + 1) / 2 : diff_bytes;
+        const int meta_length = sizeof(ObStringDiffHeader) + runs.size() * sizeof(runs[0])
+            + (hex ? 16 : 0) + common_bytes;
+        const int ext_length = nulls ? (ROWS * 2 + 7) / 8 : 0;
+        std::vector<char> block(meta_length + ext_length + ROWS * cell_length + 8, 0);
+        auto *header = new (block.data()) ObStringDiffHeader;
+        header->string_size_ = length;
+        header->length_ = cell_length;
+        header->diff_desc_cnt_ = runs.size();
+        header->hex_char_array_size_ = hex ? 16 : 0;
+        std::memcpy(header->diff_descs_, runs.data(), runs.size() * sizeof(runs[0]));
+        for (int i = 0; i < 16 && hex; ++i) header->hex_char_array()[i] = 'a' + i;
+        for (int i = 0; i < common_bytes; ++i) header->common_data()[i] = i * 11;
+        for (int i = 0; i < ROWS * cell_length; ++i) block[meta_length + ext_length + i] = i * 29;
+        ObMicroBlockHeader micro;
+        micro.row_count_ = ROWS;
+        micro.extend_value_bit_ = nulls ? 2 : 0;
+        ObColumnHeader column;
+        column.type_ = ObColumnHeader::STRING_DIFF;
+        column.obj_type_ = ObVarcharType;
+        column.length_ = meta_length;
+        column.set_fix_lenght_attr();
+        ObBitStream bitstream(reinterpret_cast<unsigned char *>(block.data() + meta_length), ext_length);
+        if (nulls) {
+          column.set_has_extend_value_attr();
+          for (int i = 0; i < ROWS; ++i) {
+            ASSERT_EQ(OB_SUCCESS, bitstream.set(i * 2, 2,
+                static_cast<int64_t>(i % 5 == 0 ? STORED_NULL : STORED_NOT_EXT)));
+          }
+        }
+        ObArenaAllocator allocator("FTSDecodeTest");
+        ObObjMeta meta;
+        meta.set_varchar();
+        meta.set_collation_type(CS_TYPE_BINARY);
+        ObColumnDecoderCtx ctx;
+        ctx.fill(meta, &micro, &column, &allocator, 0);
+        ObStringDiffDecoder decoder;
+        ASSERT_EQ(OB_SUCCESS, decoder.init(micro, column, block.data()));
+        std::vector<int32_t> row_ids(ROWS);
+        std::vector<ObDatum> actual(ROWS);
+        for (int i = 0; i < ROWS; ++i) row_ids[i] = (i * 13) % ROWS;
+        ASSERT_EQ(OB_SUCCESS, decoder.batch_decode(ctx, nullptr, row_ids.data(),
+            nullptr, ROWS, actual.data()));
+        for (int i = 0; i < ROWS; ++i) {
+          ObDatum expected;
+          ASSERT_EQ(OB_SUCCESS, decoder.decode(ctx, expected, row_ids[i], bitstream,
+              block.data(), block.size()));
+          ASSERT_EQ(expected.is_null(), actual[i].is_null());
+          if (!expected.is_null()) EXPECT_EQ(expected.get_string(), actual[i].get_string());
+        }
+      }
+    }
   }
 }
 } // namespace storage

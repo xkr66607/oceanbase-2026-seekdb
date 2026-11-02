@@ -140,8 +140,14 @@ int ObTextDaaTIter::get_next_rows(const int64_t capacity, int64_t &count)
             equal_mask = 1U << i;
           } else {
             int cmp = 0;
-            if (OB_FAIL(membership_cmp_(ids[i][consumed[i]].get_datum(),
-                ids[winner][consumed[winner]].get_datum(), cmp, nullptr))) {
+            const ObDatum &left = ids[i][consumed[i]].get_datum();
+            const ObDatum &right = ids[winner][consumed[winner]].get_datum();
+            // Keep the binary comparator visible to the optimizer instead of
+            // taking an indirect call for every pair of posting IDs.
+            ret = membership_cmp_ == compare_binary_retrieval_ids
+                ? compare_binary_retrieval_ids(left, right, cmp, nullptr)
+                : membership_cmp_(left, right, cmp, nullptr);
+            if (OB_FAIL(ret)) {
             } else if (cmp < 0) {
               winner = i;
               equal_mask = 1U << i;

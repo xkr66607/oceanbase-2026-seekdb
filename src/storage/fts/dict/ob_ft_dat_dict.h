@@ -59,6 +59,7 @@ public:
   static size_t estimate_size(size_t word_num);
 
   size_t capacity() const { return header_.capacity_; }
+  const Entry *entries() const { return header_.data; }
 
   int init(size_t word_num);
 
@@ -167,7 +168,11 @@ template <typename DataType = void>
 class ObFTDATReader
 {
 public:
-  ObFTDATReader(ObFTDAT *dat) : dat_(dat) {}
+  ObFTDATReader(ObFTDAT *dat) : dat_(dat), utf8_codes_(nullptr) {}
+
+  // Optional, immutable acceleration owned by the dictionary wrapper's arena.
+  // The serialized DAT and its legacy character map remain unchanged.
+  int init_utf8_codes(ObIAllocator &allocator);
 
   // Match single word with hit.
   int match_with_hit(const ObString &single_word,
@@ -176,6 +181,7 @@ public:
 
 private:
   ObFTDAT *dat_;
+  const ObFTWordCode *utf8_codes_;
 
 private:
   DISALLOW_COPY_AND_ASSIGN(ObFTDATReader);

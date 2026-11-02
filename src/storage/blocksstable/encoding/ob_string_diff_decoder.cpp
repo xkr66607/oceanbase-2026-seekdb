@@ -165,6 +165,21 @@ int ObStringDiffDecoder::batch_decode(
     if (OB_FAIL(ret)) {
     } else if (OB_ISNULL(buf = static_cast<char *>(ctx.allocator_->alloc(buf_size * row_cap)))) {
       ret = OB_ALLOCATE_MEMORY_FAILED;
+    } else if (string_size <= min_buf_size) {
+      // Expand the shared runs once per batch. Replaying the run descriptors
+      // for every short key costs more than copying its contiguous template.
+      char shared[min_buf_size] = {};
+      header_->copy_string(ObStringDiffHeader::LeftToRight(), std::logical_not<uint8_t>(),
+          header_->common_data(), shared);
+      if (string_size == 16) {
+        for (int64_t i = 0; i < row_cap; ++i) {
+          MEMCPY(buf + i * buf_size, shared, 16);
+        }
+      } else {
+        for (int64_t i = 0; i < row_cap; ++i) {
+          MEMCPY(buf + i * buf_size, shared, string_size);
+        }
+      }
     } else {
       for (int64_t i = 0; i < row_cap; ++i) {
         header_->copy_string(ObStringDiffHeader::LeftToRight(), std::logical_not<uint8_t>(),
