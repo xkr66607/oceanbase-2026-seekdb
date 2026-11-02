@@ -14,6 +14,7 @@
 #include "storage/fts/dict/ob_ft_dat_dict.h"
 #include "storage/fts/dict/ob_ft_trie.h"
 #include "storage/fts/ob_fts_stop_word.h"
+#include "storage/fts/ob_beng_ft_parser.h"
 #include "data_plane/fts/ob_fts_parser_property.h"
 #include "data_plane/fts/ob_fts_parser_helper.h"
 #include "storage/retrieval/ob_sparse_retrieval_util.h"
@@ -319,6 +320,55 @@ TEST(FTSHotPath, EnglishFastPathsMatchOriginalByteAndCharsetRules)
     EXPECT_EQ(reference_english(doc, cs), actual);
   }
 }
+TEST(FTSHotPath, FusedEnglishParserMatchesOriginalRulesAndResetLifetimes)
+{
+  std::string all_ascii;
+  for (int i = 0; i < 128; ++i) all_ascii += static_cast<char>(i);
+  std::vector<std::string> docs = {all_ascii, " ,.!\t\n", "lower UPPER 123 foo-bar a_b can't",
+      "ASCII 中文 ＡＢＣ 😀 Straße", std::string(65537, 'A'), std::string("a\0B", 3)};
+  uint32_t state = 1701;
+  for (int sample = 0; sample < 1024; ++sample) {
+    std::string text;
+    for (int i = 0; i < 1 + sample % 257; ++i) {
+      state = state * 1664525U + 1013904223U;
+      text += static_cast<char>((state >> 24) & 127);
+    }
+    docs.push_back(text);
+  }
+  ObArenaAllocator allocator("FusedBengTest");
+  ObBEngFTParser parser(allocator);
+  for (auto collation : {CS_TYPE_UTF8MB4_BIN, CS_TYPE_UTF8MB4_GENERAL_CI,
+      CS_TYPE_UTF8MB4_UNICODE_CI}) {
+    const auto *cs = ObCharset::get_charset(collation);
+    ASSERT_NE(nullptr, cs) << collation;
+    for (const auto &doc : docs) {
+      const auto expected = reference_english(doc, cs);
+      ObFTParserParam param;
+      param.allocator_ = &allocator; param.cs_ = cs;
+      param.fulltext_ = doc.data(); param.ft_length_ = doc.size();
+      ASSERT_EQ(OB_SUCCESS, parser.init(&param));
+      if (std::all_of(doc.begin(), doc.end(), [](unsigned char c) { return c < 128; })) {
+        EXPECT_EQ(0, allocator.used()); // ASCII setup must not build the legacy pipeline.
+      }
+      std::vector<ObString> words;
+      const char *word = nullptr;
+      int64_t length = 0, chars = 0, frequency = 0;
+      int ret = OB_SUCCESS;
+      while ((ret = parser.get_next_token(word, length, chars, frequency)) == OB_SUCCESS) {
+        ASSERT_EQ(1, frequency); ASSERT_EQ(length, chars);
+        words.emplace_back(length, word);
+      }
+      ASSERT_EQ(OB_ITER_END, ret);
+      parser.reset();
+      ASSERT_EQ(expected.size(), words.size());
+      for (size_t i = 0; i < words.size(); ++i) {
+        ASSERT_EQ(expected[i], std::string(words[i].ptr(), words[i].length()));
+      }
+      allocator.reuse();
+    }
+  }
+}
+
 TEST(FTSHotPath, DefaultPropertiesMatchValidatedJsonAndPreserveReusedFields)
 {
   for (const char *name : {"space.1", "beng.1", "ngram.1", "ngram2.1"}) {
@@ -436,6 +486,37 @@ TEST(FTSHotPath, CanonicalIKDefaultsMatchValidatedJsonForReusedProperties)
     EXPECT_FALSE(fast.ik_mode_smart_);
   }
 }
+TEST(FTSHotPath, EnglishBorrowedAndNormalizedTokensSurviveParserReset)
+{
+  ObArenaAllocator allocator("FTSBorrowTest");
+  const std::string document = "lower UPPER MiXeD database \xC3\x84\xC3\x96\xC3\x9C more WORDS";
+  ObFTParserParam param;
+  param.allocator_ = &allocator;
+  param.cs_ = ObCharset::get_charset(CS_TYPE_UTF8MB4_BIN);
+  param.fulltext_ = document.data();
+  param.ft_length_ = document.size();
+  const auto expected = reference_english(document, param.cs_);
+  std::vector<ObString> words;
+  {
+    ObBEngFTParser parser(allocator);
+    ASSERT_EQ(OB_SUCCESS, parser.init(&param));
+    int ret = OB_SUCCESS;
+    const char *word = nullptr;
+    int64_t len = 0, chars = 0, frequency = 0;
+    while ((ret = parser.get_next_token(word, len, chars, frequency)) == OB_SUCCESS) {
+      words.emplace_back(len, word);
+      EXPECT_EQ(1, frequency);
+    }
+    ASSERT_EQ(OB_ITER_END, ret);
+  }
+  ASSERT_EQ(expected.size(), words.size());
+  for (size_t i = 0; i < words.size(); ++i) {
+    EXPECT_EQ(expected[i], std::string(words[i].ptr(), words[i].length()));
+  }
+  // The first lowercase token should actually take the borrowing path.
+  EXPECT_EQ(document.data(), words.front().ptr());
+}
+
 TEST(FTSHotPath, BatchedStringDiffTemplatesMatchScalarDecoder)
 {
   using namespace blocksstable;
