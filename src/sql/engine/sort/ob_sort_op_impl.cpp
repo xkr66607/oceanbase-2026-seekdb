@@ -22,6 +22,7 @@
 #include "data_plane/encoding/ob_cpu_features.h"
 #include "sql/engine/px/p2p_datahub/ob_pushdown_topn_filter_msg.h"
 #include "lib/utility/pdqsort.h"
+#include "lib/charset/ob_sort_key_prefix.h"
 
 namespace oceanbase
 {
@@ -1834,6 +1835,125 @@ int ObSortOpImpl::part_topn_heap_next(int64_t &cur_heap_idx,
   return ret;
 }
 
+bool ObSortOpImpl::try_abbreviated_sort(ObChunkDatumStore::StoredRow **rows, const int64_t count)
+{
+  struct Item { uint64_t prefix; ObChunkDatumStore::StoredRow *row; };
+  if (count < 4096 || count > 1048576 || nullptr == sort_exprs_
+      || comp_.cmp_start_ >= comp_.cmp_end_ || comp_.enable_encode_sortkey_) return false;
+  const int64_t saved_first = comp_.cmp_start_;
+  int64_t first = saved_first;
+  // DDL sorts can put a constant tablet/partition integer before the real
+  // index key. Prove equality before omitting any such leading field.
+  for (; first < comp_.cmp_end_; ++first) {
+    const uint32_t f = sort_collations_->at(first).field_idx_;
+    if (f >= sort_exprs_->count() || nullptr == rows[0]) return false;
+    if (!ob_is_integer_type(sort_exprs_->at(f)->datum_meta_.type_)) break;
+    const ObDatum &reference = rows[0]->cells()[f];
+    for (int64_t i = 1; i < count; ++i) {
+      if (nullptr == rows[i]) return false;
+      int comparison = 0;
+      const int rc = sort_cmp_funs_->at(first).cmp_func_(
+          reference, rows[i]->cells()[f], comparison, datum_access_ctx_);
+      if (rc != OB_SUCCESS) { comp_.ret_ = rc; return false; }
+      if (comparison != 0) return false;
+    }
+  }
+  if (first == comp_.cmp_end_) return false;
+  const auto &field = sort_collations_->at(first);
+  const uint32_t index = field.field_idx_;
+  if (index >= sort_exprs_->count()) return false;
+  const ObObjType type = sort_exprs_->at(index)->datum_meta_.type_;
+  if (ObVarcharType != type && ObCharType != type) return false;
+  if (CS_TYPE_BINARY != field.cs_type_ && CS_TYPE_UTF8MB4_BIN != field.cs_type_
+      && CS_TYPE_UTF8MB4_GENERAL_CI != field.cs_type_) return false;
+  // Ask the existing work-area manager for the optional workspace. Under
+  // pressure it can refuse the grant, in which case the original sort runs.
+  const int64_t bytes = count * sizeof(Item);
+  auto &allocator = mem_context_->get_malloc_allocator();
+  const int64_t required = mem_context_->used() + bytes;
+  if (required > sql_mem_processor_.get_mem_bound()) {
+    bool cannot_fit = true;
+    const int rc = sql_mem_processor_.extend_max_memory_size(&allocator,
+        [required](const int64_t bound) { return bound < required; },
+        cannot_fit, mem_context_->used(), 4);
+    if (rc != OB_SUCCESS || cannot_fit || required > sql_mem_processor_.get_mem_bound()) return false;
+  }
+  Item *items = static_cast<Item *>(allocator.alloc(bytes));
+  if (nullptr == items) return false;
+  const int accounting_rc = sql_mem_processor_.update_used_mem_size(mem_context_->used());
+  if (accounting_rc != OB_SUCCESS) {
+    allocator.free(items);
+    comp_.ret_ = accounting_rc;
+    return false;
+  }
+  bool usable = true;
+  bool varied = false;
+  for (int64_t i = 0; usable && i < count; ++i) {
+    if (nullptr == rows[i]) { usable = false; break; }
+    const ObDatum &cell = rows[i]->cells()[index];
+    usable = !cell.is_null() && !cell.is_ext() && !cell.is_outrow()
+        && make_sort_key_prefix(cell.get_string(), field.cs_type_, items[i].prefix);
+    items[i].row = rows[i];
+    if (usable && i > 0 && items[i].prefix != items[0].prefix) varied = true;
+  }
+  if (usable && !varied && field.cs_type_ == CS_TYPE_BINARY) {
+    // If every binary key shares its first eight bytes, abbreviate the next
+    // block. This handles tablet-prefixed IDs without assuming their format.
+    for (int64_t i = 0; usable && i < count; ++i) {
+      usable = rows[i]->cells()[index].len_ >= 8;
+    }
+    for (int64_t i = 0; usable && i < count; ++i) {
+      const ObDatum &cell = rows[i]->cells()[index];
+      usable = make_sort_key_prefix(ObString(cell.len_ - 8, cell.ptr_ + 8),
+          field.cs_type_, items[i].prefix);
+      if (i > 0 && items[i].prefix != items[0].prefix) varied = true;
+    }
+  }
+  if (usable && varied) {
+    struct CachedField { uint32_t index; ObDatumCmpFuncType compare; bool ascending; };
+    CachedField fields[16];
+    const int64_t field_count = comp_.cmp_end_ - first;
+    const bool cached = field_count <= 16;
+    for (int64_t i = 0; cached && i < field_count; ++i) {
+      const auto &f = sort_collations_->at(first + i);
+      fields[i] = {f.field_idx_, sort_cmp_funs_->at(first + i).cmp_func_, f.is_ascending_};
+    }
+    auto compare = [&](const Item &left, const Item &right) {
+      if (OB_SUCCESS != comp_.ret_) return left.row < right.row;
+      comp_.ret_ = comp_.fast_check_status();
+      if (OB_SUCCESS != comp_.ret_) return left.row < right.row;
+      if (left.prefix != right.prefix) {
+        return field.is_ascending_ ? left.prefix < right.prefix : left.prefix > right.prefix;
+      }
+      // Identical bytes establish equality even when the prefix is truncated.
+      // Skip only that already-proven equal field; all remaining fields retain
+      // the original comparator, including NULLs, descending and special types.
+      const ObDatum &a = left.row->cells()[index], &b = right.row->cells()[index];
+      const bool same = a.len_ == b.len_ && (a.len_ == 0 || MEMCMP(a.ptr_, b.ptr_, a.len_) == 0);
+      if (cached) {
+        for (int64_t i = same ? 1 : 0; i < field_count; ++i) {
+          int cmp = 0;
+          comp_.ret_ = fields[i].compare(left.row->cells()[fields[i].index],
+              right.row->cells()[fields[i].index], cmp, comp_.access_ctx_);
+          if (comp_.ret_ != OB_SUCCESS) return false;
+          if (cmp != 0) return fields[i].ascending ? cmp < 0 : cmp > 0;
+        }
+        return false;
+      }
+      comp_.cmp_start_ = first + (same ? 1 : 0);
+      const bool less = comp_(left.row, right.row);
+      comp_.cmp_start_ = saved_first;
+      return less;
+    };
+    ::pdqsort(items, items + count, compare);
+    for (int64_t i = 0; i < count; ++i) rows[i] = items[i].row;
+  }
+  allocator.free(items);
+  const int release_rc = sql_mem_processor_.update_used_mem_size(mem_context_->used());
+  if (release_rc != OB_SUCCESS) comp_.ret_ = release_rc;
+  return usable && varied;
+}
+
 int ObSortOpImpl::sort_inmem_data()
 {
   int ret = OB_SUCCESS;
@@ -1862,6 +1982,8 @@ int ObSortOpImpl::sort_inmem_data()
           comp_.enable_encode_sortkey_ = false;
           ::pdqsort(&rows_->at(begin), &rows_->at(0) + rows_->count(), CopyableComparer(comp_));
         }
+      } else if (try_abbreviated_sort(&rows_->at(begin), rows_->count() - begin)) {
+        // Sorted with abbreviated leading keys and authoritative tie breaks.
       } else {
         ::pdqsort(&rows_->at(begin), &rows_->at(0) + rows_->count(), CopyableComparer(comp_));
       }

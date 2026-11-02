@@ -40,6 +40,17 @@ int ObFTWord::hash(uint64_t &hash_val) const
 }
 bool ObFTWord::operator==(const ObFTWord &other) const
 {
+  if (meta_.get_type() == ObVarcharType && other.meta_.get_type() == ObVarcharType
+      && meta_.get_collation_type() == other.meta_.get_collation_type()
+      && (meta_.get_collation_type() == CS_TYPE_BINARY
+          || meta_.get_collation_type() == CS_TYPE_UTF8MB4_BIN
+          || meta_.get_collation_type() == CS_TYPE_UTF8MB4_GENERAL_CI)
+      && word_.len_ == other.word_.len_
+      && (word_.len_ == 0 || MEMCMP(word_.ptr_, other.word_.ptr_, word_.len_) == 0)) {
+    // Exact bytes establish equality under the same string collation. Keep
+    // the authoritative comparator for collation-equivalent different bytes.
+    return true;
+  }
   bool is_equal = false;
   int ret = OB_SUCCESS;
   int cmp_ret = 0;

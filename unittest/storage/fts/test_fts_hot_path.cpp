@@ -16,6 +16,7 @@
 #include "data_plane/fts/ob_fts_parser_property.h"
 #include "data_plane/fts/ob_fts_parser_helper.h"
 #include "storage/retrieval/ob_sparse_retrieval_util.h"
+#include "storage/ob_storage_util.h"
 #include "share/text_analysis/ob_token_stream.h"
 #include <gtest/gtest.h>
 #include <cstdlib>
@@ -24,6 +25,7 @@
 #include <vector>
 #include <tuple>
 #include "lib/utility/pdqsort.h"
+#include "lib/charset/ob_sort_key_prefix.h"
 
 namespace oceanbase {
 namespace storage {
@@ -371,6 +373,78 @@ TEST(FTSHotPath, CanonicalIKDefaultsMatchValidatedJsonForReusedProperties)
     ASSERT_EQ(OB_SUCCESS, fast.parse_for_parser_helper(parser,
         ObString::make_string("{\"ik_mode\":\"max_word\"}")));
     EXPECT_FALSE(fast.ik_mode_smart_);
+  }
+}
+
+TEST(FTSHotPath, AbbreviatedSortPrefixesPreserveAuthoritativeStringOrder)
+{
+  const std::vector<std::string> anchors = {"", " ", "a", "a ", std::string("a\0", 2),
+      "a中文", "é", "AbCd", "abcd ", "😀", "数据库", "long common prefix a"};
+  const auto *utf8 = ObCharset::get_charset(CS_TYPE_UTF8MB4_GENERAL_CI);
+  for (ObCollationType collation : {CS_TYPE_BINARY, CS_TYPE_UTF8MB4_BIN, CS_TYPE_UTF8MB4_GENERAL_CI}) {
+    const auto *cs = ObCharset::get_charset(collation);
+    bool failed = false;
+    auto check = [&](const std::string &left, const std::string &right) {
+      if (failed) return;
+      uint64_t a = 0, b = 0;
+      if (make_sort_key_prefix(ObString(left.size(), left.data()), collation, a)
+          && make_sort_key_prefix(ObString(right.size(), right.data()), collation, b) && a != b) {
+        for (bool endspace : {false, true}) {
+          const int expected = cs->coll->strnncollsp(cs,
+              reinterpret_cast<const unsigned char *>(left.data()), left.size(),
+              reinterpret_cast<const unsigned char *>(right.data()), right.size(), endspace);
+          EXPECT_EQ((expected > 0) - (expected < 0), (a > b) - (a < b))
+              << "collation=" << collation << " left_len=" << left.size() << " right_len=" << right.size();
+          failed = failed || ((expected > 0) - (expected < 0) != (a > b) - (a < b));
+        }
+      }
+    };
+    for (uint32_t cp = 0; !failed && cp < 65536; ++cp) {
+      unsigned char bytes[8] = {};
+      const int length = utf8->cset->wc_mb(utf8, cp, bytes, bytes + sizeof(bytes));
+      if (length > 0) {
+        const std::string word(reinterpret_cast<char *>(bytes), length);
+        for (const auto &anchor : anchors) {
+          check(anchor, word);
+          check(anchor, anchor + word);
+          check(anchor + word, anchor);
+        }
+      }
+    }
+    uint64_t state = 749;
+    for (int sample = 0; !failed && sample < 16384; ++sample) {
+      std::string left(sample % 29, '\0'), right((sample / 29) % 29, '\0');
+      for (char &c : left) { state = state * 6364136223846793005ULL + 1; c = state >> 56; }
+      for (char &c : right) { state = state * 6364136223846793005ULL + 1; c = state >> 56; }
+      check(left, right);
+    }
+  }
+  uint64_t key = 0;
+  EXPECT_FALSE(make_sort_key_prefix(ObString::make_string("abc"), CS_TYPE_UTF8MB4_UNICODE_CI, key));
+}
+
+TEST(FTSHotPath, ExactWordEqualityMatchesCollationForArbitraryBytes)
+{
+  uint64_t state = 179;
+  for (ObCollationType collation : {CS_TYPE_BINARY, CS_TYPE_UTF8MB4_BIN, CS_TYPE_UTF8MB4_GENERAL_CI,
+      CS_TYPE_UTF8MB4_UNICODE_CI}) {
+    SCOPED_TRACE(static_cast<int>(collation));
+    ObObjMeta meta;
+    meta.set_varchar();
+    meta.set_collation_type(collation);
+    auto reference = get_datum_cmp_func(meta, meta);
+    ASSERT_NE(nullptr, reference);
+    for (int sample = 0; sample < 8192; ++sample) {
+      std::string left(sample % 37, '\0');
+      for (char &c : left) { state = state * 6364136223846793005ULL + 1; c = state >> 56; }
+      std::string right = left;
+      if (sample % 3 == 0) right += ' ';
+      if (sample % 5 == 0 && !right.empty()) right.back() ^= 0x20;
+      const ObFTWord a(left.size(), left.data(), meta), b(right.size(), right.data(), meta);
+      int cmp = 0;
+      ASSERT_EQ(OB_SUCCESS, reference(a.get_word(), b.get_word(), cmp, nullptr));
+      EXPECT_EQ(cmp == 0, a == b) << collation << ":" << sample;
+    }
   }
 }
 } // namespace storage
