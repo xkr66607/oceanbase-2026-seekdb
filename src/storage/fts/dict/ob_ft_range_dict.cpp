@@ -456,6 +456,7 @@ int ObFTRangeDict::build_dict_from_cache(const ObFTCacheRangeContainer &range_co
     if (OB_ISNULL(dict = OB_NEWx(ObFTCacheDict, &range_alloc_, ObCollationType::CS_TYPE_UTF8MB4_BIN, dat))) {
       ret = OB_ALLOCATE_MEMORY_FAILED;
     } else {
+      dict->init_utf8_codes(range_alloc_);
       ObFTRange range;
       range.start_ = dat->start_word_;
       range.end_ = dat->end_word_;

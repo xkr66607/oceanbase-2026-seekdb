@@ -52,6 +52,17 @@ public:
                                  const uint8_t char_len,
                                  CharType &type);
 
+  static inline CharType classify_unicode(const ob_wc_t unicode, const bool utf16 = false)
+  {
+    if (ObUnicodeBlockUtils::is_alpha(unicode)) return CharType::ENGLISH_LETTER;
+    if (ObUnicodeBlockUtils::is_arabic(unicode)) return CharType::ARABIC_LETTER;
+    if (ObUnicodeBlockUtils::is_chinese(unicode)) return CharType::CHINESE;
+    if (ObUnicodeBlockUtils::is_other_cjk(unicode)) return CharType::OTHER_CJK;
+    if (utf16 && ObUnicodeBlockUtils::check_high_surrogate(unicode)) return CharType::SURROGATE_HIGH;
+    if (utf16 && ObUnicodeBlockUtils::check_low_surrogate(unicode)) return CharType::SURROGATE_LOW;
+    return CharType::USELESS;
+  }
+
   static int check_cn_number(ObCollationType coll_type,
                              const char *input,
                              const uint8_t char_len,
@@ -451,20 +462,8 @@ inline int ObFTCharUtil::do_classify(const char *input, const uint8_t char_len, 
   // Decode once and preserve the predicate order: fullwidth letters and
   // digits also belong to the OTHER_CJK block.
   if (OB_FAIL(decode_unicode<CS_TYPE>(input, char_len, unicode))) {
-  } else if (ObUnicodeBlockUtils::is_alpha(unicode)) {
-    type = CharType::ENGLISH_LETTER;
-  } else if (ObUnicodeBlockUtils::is_arabic(unicode)) {
-    type = CharType::ARABIC_LETTER;
-  } else if (ObUnicodeBlockUtils::is_chinese(unicode)) {
-    type = CharType::CHINESE;
-  } else if (ObUnicodeBlockUtils::is_other_cjk(unicode)) {
-    type = CharType::OTHER_CJK;
-  } else if ((CS_TYPE == CHARSET_UTF16 || CS_TYPE == CHARSET_UTF16LE)
-             && ObUnicodeBlockUtils::check_high_surrogate(unicode)) {
-    type = CharType::SURROGATE_HIGH;
-  } else if ((CS_TYPE == CHARSET_UTF16 || CS_TYPE == CHARSET_UTF16LE)
-             && ObUnicodeBlockUtils::check_low_surrogate(unicode)) {
-    type = CharType::SURROGATE_LOW;
+  } else {
+    type = classify_unicode(unicode, CS_TYPE == CHARSET_UTF16 || CS_TYPE == CHARSET_UTF16LE);
   }
   return ret;
 }
