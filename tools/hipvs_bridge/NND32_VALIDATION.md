@@ -1,5 +1,9 @@
 # AMD NN-Descent 32 iteration candidate
 
+Historical results only. The official evaluator subsequently FAILED this
+512-candidate version with `hidden250k:recall@100_baseline_delta` (score 0).
+It is superseded by the query coverage repair documented in RECALL_REPAIR.md.
+
 This candidate starts at the officially scored commit
 `f4dcef1dfcbfa1208d1f3f97325e15108af0ad4a` (7.452 points). It retains the
 original graph degrees 128/256, FP32 L2 distances, SQL interfaces, snapshot

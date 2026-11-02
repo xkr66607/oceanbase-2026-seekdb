@@ -1,5 +1,6 @@
 {
   "official_judge": false,
+  "subsequent_official_evaluation": {"status":"FAILED", "score":0, "failure":"hidden250k:recall@100_baseline_delta", "commit":"212294dc9cefa70e91be6c2cb76b7667f6bc79d3"},
   "source": "Captured actual AMD notebook output FULL32_STATUS at 2026-11-02 before instance release",
   "bridge_sha256": "456ddcf242a3af3d33f8af5eb78df968705b0cd204c313f5dd65bef4b05f63b4",
   "observer_cpp_commit": "634888d9b037153fa143d2c913ba4b25503e1d62",

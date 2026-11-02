@@ -119,7 +119,7 @@ int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
 {
   sk_cuvs_index* h = (sk_cuvs_index*)handle;
   size_t query_bytes, neighbor_bytes, distance_bytes;
-  if (!h || !query || !out_ids || topk > h->n ||
+  if (!h || !query || !out_ids || topk > h->n || (uint64_t)topk > SIZE_MAX / 16 ||
       sk_tensor_bytes(nq, h->dim, sizeof(float), &query_bytes) ||
       sk_tensor_bytes(nq, topk, sizeof(unsigned int), &neighbor_bytes) ||
       sk_tensor_bytes(nq, topk, sizeof(float), &distance_bytes)) return 1;
@@ -143,8 +143,11 @@ int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
     }
     {
       /* Reset per call: a previous larger k must not change later search quality/cost. */
-      size_t required_itopk = (size_t)topk * 4;
-      if (required_itopk < 512) required_itopk = 512;
+      /* Increase traversal coverage with requested k. In particular top-100
+       * uses 1024 candidates instead of 512; small-k keeps its existing cost.
+       * n is bounded by UINT_MAX, so topk * 8 fits size_t on this 64-bit ABI. */
+      size_t required_itopk = 512;
+      while (required_itopk < (size_t)topk * 8) required_itopk *= 2;
       h->sp->itopk_size = required_itopk > h->default_itopk ? required_itopk : h->default_itopk;
       h->sp->search_width = 4;
       h->sp->algo = MULTI_CTA;
