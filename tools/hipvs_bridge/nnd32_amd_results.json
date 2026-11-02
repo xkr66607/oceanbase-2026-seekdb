@@ -1,0 +1,31 @@
+{
+  "official_judge": false,
+  "source": "Captured actual AMD notebook output FULL32_STATUS at 2026-11-02 before instance release",
+  "bridge_sha256": "456ddcf242a3af3d33f8af5eb78df968705b0cd204c313f5dd65bef4b05f63b4",
+  "observer_cpp_commit": "634888d9b037153fa143d2c913ba4b25503e1d62",
+  "gpu": "gfx1100",
+  "rocm": "7.2.4",
+  "parameters": {"graph_degree": 128, "intermediate_graph_degree": 256, "nn_descent_niter": 32, "itopk_min": 512, "search_width": 4, "search_algorithm": "MULTI_CTA", "precision": "float32"},
+  "sift": {
+    "base_shape": [250000, 128], "query_count": 4096, "repeats": 2,
+    "build_seconds": 8.559260644949973,
+    "top10": {"seconds": [2.661404322832823, 2.8045647479593754], "recall": 0.9999267578125, "median_qps": 1498.7278365284842, "queries_over_100ms": 0},
+    "top100": {"seconds": [2.871426799101755, 2.9529856210574508], "recall": 0.9999658203125, "median_qps": 1406.4938072802333, "queries_over_100ms": 0},
+    "restored_recall100": 1.0, "max_rss_kib": 1990136
+  },
+  "synthetic256": {
+    "note": "Independent proxy, not official Hidden250K",
+    "base_shape": [250000, 256], "query_count": 4096, "repeats": 2,
+    "build_seconds": 8.66852600313723,
+    "top10": {"seconds": [2.5638405631762, 2.57660246710293], "recall": 0.999951171875, "median_qps": 1593.6369592554688, "queries_over_100ms": 0},
+    "top100": {"seconds": [2.6219984218478203, 2.6041192919947207], "recall": 0.9987646484375, "median_qps": 1567.5115733236657, "queries_over_100ms": 0},
+    "restored_recall100": 0.999296875, "max_rss_kib": 2116372
+  },
+  "sql_lifecycle": {
+    "status": "PASS", "rows_per_table": 10000, "query_count_per_table": 128,
+    "dimension128": {"ddl_and_first_query_seconds": 1.4648257119115442, "recall10": 1.0, "recall100": 1.0},
+    "dimension256": {"ddl_and_first_query_seconds": 1.2313543930649757, "recall10": 1.0, "recall100": 1.0},
+    "cpu_vsag": true, "restart": true, "delete_insert": true
+  },
+  "pending": ["250K complete SQL timing results not yet recovered", "sampled GPU memory comparison not yet recovered", "rocprof kernel evidence not yet recovered", "official evaluator"]
+}

@@ -14,6 +14,20 @@
 #include <limits.h>
 #include <pthread.h>
 
+#ifdef __HIP_PLATFORM_AMD__
+/* LLVM OpenMP workers otherwise spin between the host and GPU phases of
+ * hipVS graph construction. Use its documented passive waiting policy when
+ * the application has not supplied a policy of its own. No thread-count,
+ * graph, floating-point precision, or distance parameter is changed. */
+__attribute__((constructor)) static void seekdb_cuvs_initialize_wait_policy(void)
+{
+  if (!getenv("KMP_BLOCKTIME") && !getenv("OMP_WAIT_POLICY")) {
+    setenv("KMP_BLOCKTIME", "0", 0);
+    setenv("OMP_WAIT_POLICY", "PASSIVE", 0);
+  }
+}
+#endif
+
 typedef struct {
   cuvsResources_t        res;
   cuvsCagraIndexParams_t ip;
@@ -86,7 +100,7 @@ void* seekdb_cuvs_build(const float* base, long n, long dim)
   h->ip->build_algo = NN_DESCENT;
   h->ip->graph_degree = 128;
   h->ip->intermediate_graph_degree = 256;
-  h->ip->nn_descent_niter = 100;
+  h->ip->nn_descent_niter = 32;
   if (cuvsCagraIndexCreate(&h->idx)      != CUVS_SUCCESS) goto fail_ip;
   if (cuvsCagraBuild(h->res, h->ip, &dset, h->idx) != CUVS_SUCCESS) goto fail_idx;
   if (pthread_mutex_init(&h->search_mutex, NULL) != 0) goto fail_idx;
@@ -133,6 +147,7 @@ int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
       if (required_itopk < 512) required_itopk = 512;
       h->sp->itopk_size = required_itopk > h->default_itopk ? required_itopk : h->default_itopk;
       h->sp->search_width = 4;
+      h->sp->algo = MULTI_CTA;
     }
     cuvsFilter f; f.type=NO_FILTER; f.addr=(uintptr_t)0;
     if (cuvsCagraSearch(h->res, h->sp, h->idx, &qt, &nt, &dt, f) != CUVS_SUCCESS) { rc=15; goto done; }
