@@ -1,5 +1,11 @@
 # Query coverage repair
 
+Historical note: this file describes the original `f0113116a` repair, later
+reported by the user as11.336 points with gates passing. A subsequent
+dimension-aware revision was followed by a12.991-point screenshot (commit
+not displayed). See `BUILD128_VALIDATION.md` for the current candidate and
+its explicitly limited reference validation.
+
 The official evaluator executed `212294dc9` successfully but rejected it for
 `hidden250k:recall@100_baseline_delta`. Its earlier AMD proxy and SQL results
 do not establish hidden-data quality. That submission scored zero.
@@ -52,4 +58,5 @@ python tools/hipvs_bridge/reference_recall_sweep.py --rows 250000 \
 AMD bridge runtime, complete SQL performance, relative GPU peak memory and
 official hidden-data gates for this revision remain unverified. Larger
 search budgets can reduce throughput. No official score or gate pass is
-promised. The officially best known submission remains the 7.452-point one.
+promised by these reference experiments. Subsequent official user reports
+are noted above; they do not validate newer candidates.

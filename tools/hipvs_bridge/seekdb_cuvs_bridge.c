@@ -99,7 +99,9 @@ void* seekdb_cuvs_build(const float* base, long n, long dim)
   if (cuvsCagraIndexParamsCreate(&h->ip) != CUVS_SUCCESS) goto fail_res;
   h->ip->build_algo = NN_DESCENT;
   h->ip->graph_degree = 128;
-  h->ip->intermediate_graph_degree = 256;
+  /* Build a narrower draft graph; retain the full 128-edge searchable graph.
+   * Keep iteration and traversal budgets independent of this pruning choice. */
+  h->ip->intermediate_graph_degree = 128;
   h->ip->nn_descent_niter = dim <= 128 ? 12 : 32;
   if (cuvsCagraIndexCreate(&h->idx)      != CUVS_SUCCESS) goto fail_ip;
   if (cuvsCagraBuild(h->res, h->ip, &dset, h->idx) != CUVS_SUCCESS) goto fail_idx;
@@ -142,9 +144,10 @@ int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
       h->default_itopk = h->sp->itopk_size;
     }
     {
-      /* High-dimensional graphs need wider traversal for top-100 recall. */
-      const size_t coverage = h->dim <= 128 ? 4 : 8;
-      size_t required_itopk = 512;
+      /* MULTI_CTA accepts budgets in warp-sized multiples. Keep wider
+       * traversal for high-dimensional top-100 recall; reset it every call. */
+      const size_t coverage = h->dim <= 128 ? 3 : 8;
+      size_t required_itopk = h->dim <= 128 ? 384 : 512;
       while (required_itopk < (size_t)topk * coverage) required_itopk *= 2;
       h->sp->itopk_size = required_itopk > h->default_itopk ? required_itopk : h->default_itopk;
       h->sp->search_width = 4;
