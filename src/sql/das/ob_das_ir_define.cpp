@@ -216,11 +216,6 @@ int ObDocIdExt::hash(uint64_t &hash_val) const
   return ret;
 }
 
-const ObDatum &ObDocIdExt::get_datum() const
-{
-  return datum_;
-}
-
 int ObDocIdExt::from_obj(const ObObj &obj)
 {
   int ret = common::OB_SUCCESS;
@@ -236,16 +231,6 @@ int ObDocIdExt::from_datum(const ObDatum &datum)
   if (OB_FAIL(datum_.deep_copy(datum, buf_, OB_DOC_ID_EXT_SIZE, dummy_pos))) {
   }
   return ret;
-}
-
-ObDocIdExt &ObDocIdExt::operator=(const ObDocIdExt &other)
-{
-  if (this != &other) {
-    MEMCPY(buf_, other.buf_, OB_DOC_ID_EXT_SIZE);
-    datum_ = other.datum_;
-    datum_.ptr_ = buf_;
-  }
-  return *this;
 }
 
 bool ObDocIdExt::operator==(const ObDocIdExt &other) const

@@ -22,6 +22,9 @@
 #include "storage/fts/ik/ob_ik_cjk_processor.h"
 #include "share/text_analysis/ob_token_stream.h"
 #include <gtest/gtest.h>
+#include "storage/fts/ik/ob_ik_arbitrator.h"
+#include "reference_ik_arbitrator.h"
+#include "query/das/ob_das_id_protocol.h"
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -764,5 +767,102 @@ TEST(FTSHotPath, CombinedNextCharacterMatchesLegacyValidationAndClassification)
     }
   }
 }
+
+TEST(FTSHotPath, CompactArbitrationPreservesLegacyChainsAndOrderedTokens)
+{
+  using Span = std::tuple<int64_t, int64_t, int64_t, int>;
+  uint64_t state = 181;
+  auto next = [&]() { state = state * 6364136223846793005ULL + 1; return state >> 32; };
+  for (auto collation : {CS_TYPE_UTF8MB4_BIN, CS_TYPE_UTF8MB4_GENERAL_CI}) {
+    for (bool smart : {false, true}) {
+      for (int sample = 0; sample < 160; ++sample) {
+        ObArenaAllocator allocator("IKChainOracle");
+        std::string text;
+        std::vector<int64_t> offsets = {0};
+        for (int i = 0; i < 96; ++i) {
+          const char *parts[] = {"哈", "中", "a", " ", "\t", "カ"};
+          text += sample < 4 ? "哈" : parts[next() % 6];
+          offsets.push_back(text.size());
+        }
+        TokenizeContext reference(collation, allocator, text.data(), text.size(), smart);
+        TokenizeContext candidate(collation, allocator, text.data(), text.size(), smart);
+        ASSERT_EQ(OB_SUCCESS, reference.init());
+        ASSERT_EQ(OB_SUCCESS, candidate.init());
+        const int count = sample < 4 ? 48 : 18;
+        for (int token = 0; token < count; ++token) {
+          const int start = sample < 4 ? 2 * token : next() % 92;
+          const int length = sample < 4 ? 1 : 1 + next() % 4;
+          ObIKToken word;
+          word.ptr_ = text.data(); word.offset_ = offsets[start];
+          word.length_ = offsets[start + length] - offsets[start]; word.char_cnt_ = length;
+          word.type_ = static_cast<ObIKTokenType>(next() % 10);
+          ASSERT_EQ(OB_SUCCESS, reference.token_list().add_token(word));
+          ASSERT_EQ(OB_SUCCESS, candidate.token_list().add_token(word));
+        }
+        ReferenceIKArbitrator legacy;
+        ObIKArbitrator compact;
+        const int expected = legacy.process(reference);
+        ASSERT_EQ(expected, compact.process(candidate)) << sample << ":" << smart;
+        ASSERT_EQ(OB_SUCCESS, expected);
+        ASSERT_EQ(legacy.output_result(reference), compact.output_result(candidate));
+        std::vector<Span> expected_words, actual_words;
+        for (const auto &word : reference.result_list()) {
+          expected_words.emplace_back(word.offset_, word.length_, word.char_cnt_, static_cast<int>(word.type_));
+        }
+        for (const auto &word : candidate.result_list()) {
+          actual_words.emplace_back(word.offset_, word.length_, word.char_cnt_, static_cast<int>(word.type_));
+        }
+        ASSERT_EQ(expected_words, actual_words) << sample << ":" << smart;
+        EXPECT_EQ(OB_INIT_TWICE, legacy.process(reference));
+        EXPECT_EQ(OB_INIT_TWICE, compact.process(candidate));
+      }
+    }
+  }
+}
+
+
+TEST(FTSHotPath, InlinedDocumentIdCopiesRetainIndependentStorageAndMetadata)
+{
+  for (int len : {0, 1, 8, 15, 16, 17, 39, 40}) {
+    std::string source(len, 'a');
+    for (int i = 0; i < len; ++i) source[i] = static_cast<char>(i * 37);
+    char datum_storage[64] = {};
+    ObDatum datum(datum_storage, 0, false); datum.set_string(source.data(), source.size());
+    sql::ObDocIdExt first, second;
+    ASSERT_EQ(OB_SUCCESS, first.from_datum(datum));
+    second = first;
+    EXPECT_NE(first.get_datum().ptr_, second.get_datum().ptr_);
+    EXPECT_TRUE(ObDatum::binary_equal(first.get_datum(), second.get_datum()));
+    first.reset(); source.assign(len, 'z');
+    EXPECT_EQ(len, second.get_datum().len_);
+    for (int i = 0; i < len; ++i) EXPECT_EQ(static_cast<char>(i * 37), second.get_datum().ptr_[i]);
+    second = second;
+    EXPECT_EQ(len, second.get_datum().len_);
+  }
+  for (int kind = 0; kind < 4; ++kind) {
+    char datum_storage[64] = {};
+    ObDatum datum(datum_storage, 0, false);
+    if (kind == 0) datum.set_null();
+    else if (kind == 1) datum.set_int(-123456789);
+    else {
+      ObObj value;
+      if (kind == 2) value.set_min_value(); else value.set_max_value();
+      // Copy the sentinel while its source object is alive.
+      sql::ObDocIdExt first, second;
+      ASSERT_EQ(OB_SUCCESS, datum.from_obj(value));
+      ASSERT_EQ(OB_SUCCESS, first.from_datum(datum)); second = first;
+      EXPECT_EQ(kind == 2, second.get_datum().is_min());
+      EXPECT_EQ(kind == 3, second.get_datum().is_max());
+      continue;
+    }
+    sql::ObDocIdExt first, second;
+    ASSERT_EQ(OB_SUCCESS, first.from_datum(datum)); second = first;
+    EXPECT_EQ(first.get_datum().is_null(), second.get_datum().is_null());
+    EXPECT_EQ(first.get_datum().is_min(), second.get_datum().is_min());
+    EXPECT_EQ(first.get_datum().is_max(), second.get_datum().is_max());
+    if (kind == 1) EXPECT_EQ(-123456789, second.get_datum().get_int());
+  }
+}
+
 } // namespace storage
 } // namespace oceanbase

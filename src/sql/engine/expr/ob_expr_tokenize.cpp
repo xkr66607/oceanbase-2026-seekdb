@@ -77,7 +77,7 @@ int ObExprTokenize::eval_tokenize(const ObExpr &expr, ObEvalCtx &ctx, ObDatum &e
 
 int ObExprTokenize::tokenize_fulltext(const TokenizeParam &param,
                                       TokenizeParam::OUTPUT_MODE mode,
-                                      ObIAllocator &allocator,
+                                      ObArenaAllocator &allocator,
                                       ObIJsonBase *&result)
 {
   int ret = OB_SUCCESS;
@@ -101,9 +101,21 @@ int ObExprTokenize::tokenize_fulltext(const TokenizeParam &param,
   } else {
     switch (param.output_mode_) {
     case TokenizeParam::OUTPUT_MODE::DEFAULT: {
-      if (OB_FAIL(tokenize_helper.make_token_array_json(token_map, result))) {
+      ObJsonArray *array = OB_NEWx(ObJsonArray, &allocator, &allocator);
+      ObJsonString *nodes = nullptr;
+      const int64_t count = token_map.size();
+      if (OB_ISNULL(array)) {
+        ret = OB_ALLOCATE_MEMORY_FAILED;
+      } else if (count > 0 && OB_ISNULL(nodes = static_cast<ObJsonString *>(
+          allocator.alloc(count * sizeof(ObJsonString))))) {
+        ret = OB_ALLOCATE_MEMORY_FAILED;
       } else {
-        // pass
+        int64_t index = 0;
+        for (auto it = token_map.begin(); OB_SUCC(ret) && it != token_map.end(); ++it) {
+          ObJsonString *node = new (nodes + index++) ObJsonString(it->first.get_word().get_string());
+          ret = array->append(node);
+        }
+        if (OB_SUCC(ret)) result = array;
       }
       break;
     }

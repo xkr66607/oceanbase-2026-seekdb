@@ -112,6 +112,7 @@ int ObIKArbitrator::output_result(TokenizeContext &ctx)
   int ret = OB_SUCCESS;
 
   int64_t char_len = 0;
+  int64_t next_chain = 0;
   ObIKTokenChain *chain = nullptr;
   for (int64_t current = 0; OB_SUCC(ret) && current < ctx.fulltext_len();) {
     ObFTCharUtil::CharType type;
@@ -126,7 +127,7 @@ int ObIKArbitrator::output_result(TokenizeContext &ctx)
                                                          type))) {
     } else if (ObFTCharUtil::CharType::USELESS == type) {
       current += char_len; // skip useless char
-    } else if (OB_FAIL(chains_.get_refactored(current, chain)) && OB_HASH_NOT_EXIST != ret) {
+    } else if (OB_FAIL(find_chain(current, next_chain, chain)) && OB_HASH_NOT_EXIST != ret) {
     } else if (OB_HASH_NOT_EXIST == ret) {
       ret = OB_SUCCESS;
       if (!keep_single()) {
@@ -302,14 +303,18 @@ int ObIKArbitrator::prepare(TokenizeContext &ctx)
 {
   int ret = OB_SUCCESS;
 
-  int cal_bucket_num = MAX(ctx.fulltext_len() / 100, 10);
-  cal_bucket_num = MIN(cal_bucket_num, 100);
-  if (OB_FAIL(chains_.create(cal_bucket_num, ObMemAttr("IK ARBITRATE")))) {
+  if (chains_inited_) {
+    ret = OB_INIT_TWICE;
+  } else {
+    chains_inited_ = true;
   }
   return ret;
 }
 
-ObIKArbitrator::ObIKArbitrator() : alloc_(lib::ObMemAttr("IK Arbitrator")) {}
+ObIKArbitrator::ObIKArbitrator()
+  : alloc_(lib::ObMemAttr("IK Arbitrator")),
+    chains_(OB_MALLOC_NORMAL_BLOCK_SIZE, common::ModulePageAllocator(alloc_)),
+    chains_inited_(false) {}
 
 int ObIKArbitrator::add_chain(ObIKTokenChain *chain)
 {
@@ -318,14 +323,36 @@ int ObIKArbitrator::add_chain(ObIKTokenChain *chain)
     ret = OB_INVALID_ARGUMENT;
   } else if (chain->list().is_empty()) {
     // no need to add empty chain
-  } else if (OB_FAIL(chains_.set_refactored(chain->min_offset(), chain))) {
+  } else {
+    const int64_t offset = chain->min_offset();
+    // Token groups arrive in increasing order. Retain sorted insertion for
+    // other callers and the map's duplicate-key error rather than overwrite.
+    int64_t pos = chains_.count();
+    while (pos > 0 && chains_.at(pos - 1).offset_ > offset) --pos;
+    if (pos > 0 && chains_.at(pos - 1).offset_ == offset) {
+      ret = OB_HASH_EXIST;
+    } else if (OB_FAIL(chains_.push_back(ChainEntry{offset, chain}))) {
+    } else {
+      for (int64_t i = chains_.count() - 1; i > pos; --i) chains_.at(i) = chains_.at(i - 1);
+      chains_.at(pos) = ChainEntry{offset, chain};
+    }
   }
   return ret;
 }
 
+int ObIKArbitrator::find_chain(const int64_t offset, int64_t &next, ObIKTokenChain *&chain) const
+{
+  while (next < chains_.count() && chains_.at(next).offset_ < offset) ++next;
+  if (next < chains_.count() && chains_.at(next).offset_ == offset) {
+    chain = chains_.at(next).chain_;
+    return OB_SUCCESS;
+  }
+  return OB_HASH_NOT_EXIST;
+}
+
 ObIKArbitrator::~ObIKArbitrator()
 {
-  chains_.destroy();
+  chains_.reset();
   alloc_.reset();
 }
 } // namespace storage

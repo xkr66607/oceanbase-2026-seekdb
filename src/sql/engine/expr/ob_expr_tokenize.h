@@ -95,7 +95,7 @@ private:
 
   static int tokenize_fulltext(const TokenizeParam &param,
                                TokenizeParam::OUTPUT_MODE mode,
-                               common::ObIAllocator &allocator,
+                               common::ObArenaAllocator &allocator,
                                ObIJsonBase *&result);
 
   static int construct_ft_parser_inner_name(const ObString &input_str, TokenizeParam &param);

@@ -39,11 +39,19 @@ public:
   void reset();
 
   int hash(uint64_t &hash_val) const;
-  const common::ObDatum &get_datum() const;
+  OB_INLINE const common::ObDatum &get_datum() const { return datum_; }
   int from_datum(const common::ObDatum &datum);
   int from_obj(const common::ObObj &obj);
 
-  ObDocIdExt &operator=(const ObDocIdExt &other);
+  OB_INLINE ObDocIdExt &operator=(const ObDocIdExt &other)
+  {
+    if (this != &other) {
+      MEMCPY(buf_, other.buf_, OB_DOC_ID_EXT_SIZE);
+      datum_ = other.datum_;
+      datum_.ptr_ = buf_;
+    }
+    return *this;
+  }
   bool operator==(const ObDocIdExt &other) const;
   bool operator!=(const ObDocIdExt &other) const;
 

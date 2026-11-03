@@ -18,7 +18,7 @@
 #define _OCEANBASE_STORAGE_FTS_IK_OB_IK_ARBITRATOR_H_
 
 #include "lib/allocator/page_arena.h"
-#include "lib/hash/ob_hashmap.h"
+#include "lib/container/ob_se_array.h"
 #include "lib/utility/ob_macro_utils.h"
 #include "storage/fts/ik/ob_ik_token.h"
 
@@ -61,12 +61,15 @@ private:
 
 private:
   ObArenaAllocator alloc_;
-  // The arbitrator belongs to one parser invocation, including its nodes.
-  using ChainNode = hash::HashMapTypes<int64_t, ObIKTokenChain *>::AllocType;
-  using ChainAllocator = hash::SimpleAllocer<ChainNode,
-      hash::NodeNumTraits<ChainNode>::NODE_NUM, hash::NoPthreadDefendMode>;
-  hash::ObHashMap<int64_t, ObIKTokenChain *, hash::NoPthreadDefendMode,
-      hash::hash_func<int64_t>, hash::equal_to<int64_t>, ChainAllocator> chains_;
+  struct ChainEntry
+  {
+    int64_t offset_;
+    ObIKTokenChain *chain_;
+  };
+  common::ObSEArray<ChainEntry, 16> chains_;
+  bool chains_inited_;
+  int find_chain(const int64_t offset, int64_t &next, ObIKTokenChain *&chain) const;
+
 
 private:
   DISALLOW_COPY_AND_ASSIGN(ObIKArbitrator);

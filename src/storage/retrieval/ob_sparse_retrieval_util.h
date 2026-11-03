@@ -25,7 +25,7 @@ namespace oceanbase
 namespace storage
 {
 
-inline int compare_binary_retrieval_ids(const common::ObDatum &lhs,
+OB_INLINE int compare_binary_retrieval_ids(const common::ObDatum &lhs,
                                        const common::ObDatum &rhs,
                                        int &cmp_ret,
                                        const common::ObDatumAccessContext *ctx)
