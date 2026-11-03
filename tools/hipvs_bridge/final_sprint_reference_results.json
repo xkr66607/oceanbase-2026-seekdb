@@ -1,0 +1,776 @@
+{
+  "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+  "official_judge": false,
+  "parent_commit": "58ec6a560f66c649cd3ba0b20c97e969d33cb393",
+  "parent_official_result": {
+    "build_speedup": 2.754,
+    "query_speedup": 1.581,
+    "gates": "pass",
+    "score": 18.908,
+    "source": "User screenshot; associated with last delivered build128, screenshot does not show commit"
+  },
+  "source_sha256": "feaadb7dd40e3596aabbf49d04c29e66d92b722520e41b811a5636ed183fed7f",
+  "summary": [
+    {
+      "distribution": "sphere256",
+      "build_ratio": 1.4799548344125137,
+      "minimum_recall_delta": 0.005029296875000089,
+      "query_ratio": 0.9737086120248208
+    },
+    {
+      "distribution": "gaussian256",
+      "build_ratio": 1.3914653481439885,
+      "minimum_recall_delta": -0.0007910156250000577,
+      "query_ratio": 0.9930910261945698
+    },
+    {
+      "distribution": "anisotropic256",
+      "build_ratio": 1.4293124067658878,
+      "minimum_recall_delta": -9.76562500000222e-05,
+      "query_ratio": 1.003048239272515
+    },
+    {
+      "distribution": "clusters256",
+      "build_ratio": 1.3859197905427223,
+      "minimum_recall_delta": 0.0012890625000000488,
+      "query_ratio": 0.9983240120474792
+    }
+  ],
+  "reference_sweeps": [
+    {
+      "distribution": "sphere256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent",
+      "iterations": 32,
+      "beam": 512,
+      "k": 10,
+      "build_seconds": 6.577282932999999,
+      "query_seconds": 2.134201632,
+      "qps": 479.8047122850293,
+      "recall": 0.89609375,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "sphere256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent",
+      "iterations": 32,
+      "beam": 1024,
+      "k": 100,
+      "build_seconds": 6.577282932999999,
+      "query_seconds": 2.249461009000001,
+      "qps": 455.2201598085133,
+      "recall": 0.96341796875,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "sphere256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "nn16-wide-margin",
+      "iterations": 16,
+      "beam": 640,
+      "k": 10,
+      "build_seconds": 4.373385823,
+      "query_seconds": 2.1837859939999973,
+      "qps": 468.91041650301986,
+      "recall": 0.930078125,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "sphere256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "nn16-wide-margin",
+      "iterations": 16,
+      "beam": 1152,
+      "k": 100,
+      "build_seconds": 4.373385823,
+      "query_seconds": 2.483083347999994,
+      "qps": 412.3905066758164,
+      "recall": 0.968447265625,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "sphere256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent-repeat",
+      "iterations": 32,
+      "beam": 512,
+      "k": 10,
+      "build_seconds": 6.367544049999999,
+      "query_seconds": 2.1650478950000007,
+      "qps": 472.9687515758166,
+      "recall": 0.90048828125,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "sphere256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent-repeat",
+      "iterations": 32,
+      "beam": 1024,
+      "k": 100,
+      "build_seconds": 6.367544049999999,
+      "query_seconds": 2.539631202999999,
+      "qps": 403.20815037647037,
+      "recall": 0.96330078125,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "gaussian256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent",
+      "iterations": 32,
+      "beam": 512,
+      "k": 10,
+      "build_seconds": 5.439460744999998,
+      "query_seconds": 2.18804265,
+      "qps": 467.99819007184345,
+      "recall": 0.925,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "gaussian256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent",
+      "iterations": 32,
+      "beam": 1024,
+      "k": 100,
+      "build_seconds": 5.439460744999998,
+      "query_seconds": 2.3812079509999933,
+      "qps": 430.0338404169905,
+      "recall": 0.94439453125,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "gaussian256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "nn16-wide-margin",
+      "iterations": 16,
+      "beam": 640,
+      "k": 10,
+      "build_seconds": 3.9373581450000046,
+      "query_seconds": 2.2396702919999996,
+      "qps": 457.2101543953507,
+      "recall": 0.93173828125,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "gaussian256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "nn16-wide-margin",
+      "iterations": 16,
+      "beam": 1152,
+      "k": 100,
+      "build_seconds": 3.9373581450000046,
+      "query_seconds": 2.4208997010000104,
+      "qps": 422.9832403122741,
+      "recall": 0.94423828125,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "gaussian256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent-repeat",
+      "iterations": 32,
+      "beam": 512,
+      "k": 10,
+      "build_seconds": 5.517934099000001,
+      "query_seconds": 2.207445628000002,
+      "qps": 463.88458542816664,
+      "recall": 0.922265625,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "gaussian256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent-repeat",
+      "iterations": 32,
+      "beam": 1024,
+      "k": 100,
+      "build_seconds": 5.517934099000001,
+      "query_seconds": 2.480044245000002,
+      "qps": 412.8958594446363,
+      "recall": 0.945029296875,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "anisotropic256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent",
+      "iterations": 32,
+      "beam": 512,
+      "k": 10,
+      "build_seconds": 6.198707808999998,
+      "query_seconds": 2.2501795740000006,
+      "qps": 455.0747912886351,
+      "recall": 1.0,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "anisotropic256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent",
+      "iterations": 32,
+      "beam": 1024,
+      "k": 100,
+      "build_seconds": 6.198707808999998,
+      "query_seconds": 2.3274286999999987,
+      "qps": 439.97051338242954,
+      "recall": 0.999951171875,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "anisotropic256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "nn16-wide-margin",
+      "iterations": 16,
+      "beam": 640,
+      "k": 10,
+      "build_seconds": 4.3737921940000035,
+      "query_seconds": 2.4039246120000115,
+      "qps": 425.97009693579986,
+      "recall": 0.99990234375,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "anisotropic256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "nn16-wide-margin",
+      "iterations": 16,
+      "beam": 1152,
+      "k": 100,
+      "build_seconds": 4.3737921940000035,
+      "query_seconds": 2.4585739240000066,
+      "qps": 416.50161095583036,
+      "recall": 0.99990234375,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "anisotropic256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent-repeat",
+      "iterations": 32,
+      "beam": 512,
+      "k": 10,
+      "build_seconds": 6.304323085999997,
+      "query_seconds": 2.4417647709999954,
+      "qps": 419.36881560488445,
+      "recall": 1.0,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "anisotropic256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent-repeat",
+      "iterations": 32,
+      "beam": 1024,
+      "k": 100,
+      "build_seconds": 6.304323085999997,
+      "query_seconds": 2.7352681450000063,
+      "qps": 374.3691461737831,
+      "recall": 0.99990234375,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "clusters256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent",
+      "iterations": 32,
+      "beam": 512,
+      "k": 10,
+      "build_seconds": 6.133014250000016,
+      "query_seconds": 2.283781331,
+      "qps": 448.37917978409115,
+      "recall": 0.9923828125,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "clusters256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent",
+      "iterations": 32,
+      "beam": 1024,
+      "k": 100,
+      "build_seconds": 6.133014250000016,
+      "query_seconds": 2.6780112929999973,
+      "qps": 382.3732941965607,
+      "recall": 0.9898828125,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "clusters256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "nn16-wide-margin",
+      "iterations": 16,
+      "beam": 640,
+      "k": 10,
+      "build_seconds": 4.514698719000023,
+      "query_seconds": 2.363580782000014,
+      "qps": 433.24095702517604,
+      "recall": 0.99482421875,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "clusters256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "nn16-wide-margin",
+      "iterations": 16,
+      "beam": 1152,
+      "k": 100,
+      "build_seconds": 4.514698719000023,
+      "query_seconds": 2.551142791999979,
+      "qps": 401.38874359017393,
+      "recall": 0.991171875,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "clusters256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent-repeat",
+      "iterations": 32,
+      "beam": 512,
+      "k": 10,
+      "build_seconds": 6.381006356,
+      "query_seconds": 2.450932703999996,
+      "qps": 417.8001290401818,
+      "recall": 0.99208984375,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    },
+    {
+      "distribution": "clusters256",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "seed": 202611043,
+      "label": "parent-repeat",
+      "iterations": 32,
+      "beam": 1024,
+      "k": 100,
+      "build_seconds": 6.381006356,
+      "query_seconds": 2.400247785000005,
+      "qps": 426.62262054748567,
+      "recall": 0.98955078125,
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD",
+      "official_judge": false
+    }
+  ],
+  "real_bridge_checks": {
+    "workspace32": "pass",
+    "workspace256": "pass",
+    "concurrency": "pass",
+    "invalid_recovery": "pass",
+    "separate_process_snapshot": "pass",
+    "wrong_shape_rejection": "pass"
+  },
+  "real_bridge_runs": [
+    {
+      "library": "/mnt/e/ckwjx/AMD-hipVS/nvidia-validation/libseekdb_cuvs_bridge.so",
+      "base_shape": [
+        250000,
+        128
+      ],
+      "query_count": 4096,
+      "build_seconds": 3.850009466000003,
+      "queries_are_individual_calls": true,
+      "repeats": 3,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            1.5707043180000113,
+            1.5779061789999957,
+            1.5727935440000067
+          ],
+          "median_qps": 2604.283324804888,
+          "recall": 1.0,
+          "query_latency": [
+            {
+              "max_seconds": 0.0010608269999892173,
+              "p99_seconds": 0.00047155189999514857,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0019946189999870967,
+              "p99_seconds": 0.0004827277000032382,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0010369019999956208,
+              "p99_seconds": 0.0004662204000020154,
+              "over_100ms": 0,
+              "slow_queries": []
+            }
+          ]
+        },
+        "100": {
+          "seconds": [
+            1.7004029229999986,
+            1.5901469689999885,
+            1.5933301199999903
+          ],
+          "median_qps": 2570.716481528652,
+          "recall": 0.9999536132812501,
+          "query_latency": [
+            {
+              "max_seconds": 0.0012518149999891648,
+              "p99_seconds": 0.0008680718500031054,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0011265220000069576,
+              "p99_seconds": 0.0004918119000024035,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.001169696999994585,
+              "p99_seconds": 0.0004913123499996179,
+              "over_100ms": 0,
+              "slow_queries": []
+            }
+          ]
+        }
+      },
+      "restored_recall100": 0.9999218750000001,
+      "snapshot_bytes": 256001713,
+      "max_rss_kib": 1339944,
+      "dataset": "sift128",
+      "label": "final-nn16",
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD"
+    },
+    {
+      "library": "/mnt/e/ckwjx/AMD-hipVS/nvidia-validation/libseekdb_cuvs_bridge_before_mapped.so",
+      "base_shape": [
+        250000,
+        256
+      ],
+      "query_count": 512,
+      "build_seconds": 6.689048205999995,
+      "queries_are_individual_calls": true,
+      "repeats": 3,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            0.2330312059999926,
+            0.2335719839999939,
+            0.2424571220000047
+          ],
+          "median_qps": 2192.0437170239275,
+          "recall": 0.9021484375000002,
+          "query_latency": [
+            {
+              "max_seconds": 0.0006954520000022058,
+              "p99_seconds": 0.0005563313400055846,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.001194232000003126,
+              "p99_seconds": 0.0005633730599974739,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.011121685999995634,
+              "p99_seconds": 0.0005914183700014063,
+              "over_100ms": 0,
+              "slow_queries": []
+            }
+          ]
+        },
+        "100": {
+          "seconds": [
+            0.3304609209999967,
+            0.3274442220000111,
+            0.33399596300000667
+          ],
+          "median_qps": 1549.3511258476615,
+          "recall": 0.96333984375,
+          "query_latency": [
+            {
+              "max_seconds": 0.0009329069999921558,
+              "p99_seconds": 0.0008019026700029026,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0009574959999980592,
+              "p99_seconds": 0.0006957732900059454,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0010013219999933654,
+              "p99_seconds": 0.0007882761799984905,
+              "over_100ms": 0,
+              "slow_queries": []
+            }
+          ]
+        }
+      },
+      "restored_recall100": 0.96265625,
+      "snapshot_bytes": 384001713,
+      "max_rss_kib": 1462488,
+      "dataset": "sphere256",
+      "label": "parent-before",
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD"
+    },
+    {
+      "library": "/mnt/e/ckwjx/AMD-hipVS/nvidia-validation/libseekdb_cuvs_bridge.so",
+      "base_shape": [
+        250000,
+        256
+      ],
+      "query_count": 512,
+      "build_seconds": 4.716386713000006,
+      "queries_are_individual_calls": true,
+      "repeats": 3,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            0.24066543800000773,
+            0.2419135740000229,
+            0.24054026499999281
+          ],
+          "median_qps": 2127.4346838285255,
+          "recall": 0.9361328125000001,
+          "query_latency": [
+            {
+              "max_seconds": 0.0012351200000182416,
+              "p99_seconds": 0.0006082905799877379,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0006548610000152166,
+              "p99_seconds": 0.0005564831300023342,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0010969950000117024,
+              "p99_seconds": 0.0005797040899932426,
+              "over_100ms": 0,
+              "slow_queries": []
+            }
+          ]
+        },
+        "100": {
+          "seconds": [
+            0.36354071099998464,
+            0.36668121899998596,
+            0.3611940460000085
+          ],
+          "median_qps": 1408.37046445679,
+          "recall": 0.9684179687500001,
+          "query_latency": [
+            {
+              "max_seconds": 0.0015205530000059753,
+              "p99_seconds": 0.0008387326000050166,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0009927610000204368,
+              "p99_seconds": 0.0009046481600014994,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0008548110000106135,
+              "p99_seconds": 0.0007706130600010397,
+              "over_100ms": 0,
+              "slow_queries": []
+            }
+          ]
+        }
+      },
+      "restored_recall100": 0.97015625,
+      "snapshot_bytes": 384001713,
+      "max_rss_kib": 1462504,
+      "dataset": "sphere256",
+      "label": "final-nn16",
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD"
+    },
+    {
+      "library": "/mnt/e/ckwjx/AMD-hipVS/nvidia-validation/libseekdb_cuvs_bridge_before_mapped.so",
+      "base_shape": [
+        250000,
+        256
+      ],
+      "query_count": 512,
+      "build_seconds": 6.753434507999998,
+      "queries_are_individual_calls": true,
+      "repeats": 3,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            0.23282455500000765,
+            0.23137780199999725,
+            0.22916412899999727
+          ],
+          "median_qps": 2212.8311167897,
+          "recall": 0.9027343750000001,
+          "query_latency": [
+            {
+              "max_seconds": 0.0006944650000093588,
+              "p99_seconds": 0.0005182647799995265,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0008033949999912693,
+              "p99_seconds": 0.0005347812000169938,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.004318267999991576,
+              "p99_seconds": 0.0005536188299950595,
+              "over_100ms": 0,
+              "slow_queries": []
+            }
+          ]
+        },
+        "100": {
+          "seconds": [
+            0.3290585940000028,
+            0.3299174690000086,
+            0.3293860359999883
+          ],
+          "median_qps": 1554.4071212539752,
+          "recall": 0.9641796874999999,
+          "query_latency": [
+            {
+              "max_seconds": 0.0009366970000144192,
+              "p99_seconds": 0.0007335521499834383,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0008255589999919266,
+              "p99_seconds": 0.0007509586799906741,
+              "over_100ms": 0,
+              "slow_queries": []
+            },
+            {
+              "max_seconds": 0.0007861629999865727,
+              "p99_seconds": 0.0007356565300068496,
+              "over_100ms": 0,
+              "slow_queries": []
+            }
+          ]
+        }
+      },
+      "restored_recall100": 0.9619531250000001,
+      "snapshot_bytes": 384001713,
+      "max_rss_kib": 1462888,
+      "dataset": "sphere256",
+      "label": "parent-after",
+      "platform": "NVIDIA RTX4070 Laptop / cuVS25.10; NOT AMD"
+    }
+  ],
+  "limitations": [
+    "No AMD runtime measurement for this candidate.",
+    "No complete SQL throughput or end-to-end construction measurement.",
+    "No official hidden recall, GPU memory gate, score, or1.4x official improvement verified."
+  ]
+}

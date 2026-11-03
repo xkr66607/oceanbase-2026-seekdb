@@ -102,7 +102,7 @@ void* seekdb_cuvs_build(const float* base, long n, long dim)
   /* Build a narrower draft graph; retain the full 128-edge searchable graph.
    * Keep iteration and traversal budgets independent of this pruning choice. */
   h->ip->intermediate_graph_degree = 128;
-  h->ip->nn_descent_niter = dim <= 128 ? 12 : 32;
+  h->ip->nn_descent_niter = dim <= 128 ? 12 : 16;
   if (cuvsCagraIndexCreate(&h->idx)      != CUVS_SUCCESS) goto fail_ip;
   if (cuvsCagraBuild(h->res, h->ip, &dset, h->idx) != CUVS_SUCCESS) goto fail_idx;
   if (pthread_mutex_init(&h->search_mutex, NULL) != 0) goto fail_idx;
@@ -121,7 +121,7 @@ int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
 {
   sk_cuvs_index* h = (sk_cuvs_index*)handle;
   size_t query_bytes, neighbor_bytes, distance_bytes;
-  if (!h || !query || !out_ids || topk > h->n || (uint64_t)topk > SIZE_MAX / 16 ||
+  if (!h || !query || !out_ids || topk > h->n || (uint64_t)topk > SIZE_MAX / 32 ||
       sk_tensor_bytes(nq, h->dim, sizeof(float), &query_bytes) ||
       sk_tensor_bytes(nq, topk, sizeof(unsigned int), &neighbor_bytes) ||
       sk_tensor_bytes(nq, topk, sizeof(float), &distance_bytes)) return 1;
@@ -149,6 +149,12 @@ int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
       const size_t coverage = h->dim <= 128 ? 3 : 8;
       size_t required_itopk = h->dim <= 128 ? 384 : 512;
       while (required_itopk < (size_t)topk * coverage) required_itopk *= 2;
+      /* Restore coverage after the shorter high-dimensional build. The
+       * existing power-of-two budget keeps this increment warp-aligned. */
+      if (h->dim > 128) {
+        required_itopk += required_itopk / 8;
+        if (required_itopk < 640) required_itopk = 640;
+      }
       h->sp->itopk_size = required_itopk > h->default_itopk ? required_itopk : h->default_itopk;
       h->sp->search_width = 4;
       h->sp->algo = MULTI_CTA;

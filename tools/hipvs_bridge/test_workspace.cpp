@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <random>
 #include <set>
@@ -9,9 +10,10 @@
 #include <vector>
 
 // Real-GPU regression: changing batch/k, optional distances, and concurrent callers.
-int main()
+int main(int argc, char **argv)
 {
-  const long n = 4096, dim = 32;
+  const long n = 4096, dim = argc == 2 ? std::strtol(argv[1], nullptr, 10) : 32;
+  if (dim <= 0 || dim > 4096) return 4;
   std::mt19937 generator(2026);
   std::uniform_real_distribution<float> random(-1.0f, 1.0f);
   std::vector<float> base(n * dim);

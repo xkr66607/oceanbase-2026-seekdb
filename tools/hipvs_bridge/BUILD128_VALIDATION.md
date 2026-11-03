@@ -1,5 +1,10 @@
 # Narrower CAGRA construction candidate
 
+Subsequent user feedback reported18.908 points, build2.754x/query1.581x and
+gatespass after submitting build128. The historical reference measurements
+below remain CUDA-only. See `FINAL_SPRINT_VALIDATION.md` for the next
+candidate; the official feedback does not validate that newer revision.
+
 This is a candidate for official evaluation, not an AMD gate-pass or a score
 claim. The user reported 12.991 points, build1.731x/query1.591x/gatespass.
 The latest pushed parent is `2563e7685b02b1940f0ae9a8daa6b54065c12dc9`;
