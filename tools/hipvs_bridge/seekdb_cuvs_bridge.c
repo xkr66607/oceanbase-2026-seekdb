@@ -100,7 +100,7 @@ void* seekdb_cuvs_build(const float* base, long n, long dim)
   h->ip->build_algo = NN_DESCENT;
   h->ip->graph_degree = 128;
   h->ip->intermediate_graph_degree = 256;
-  h->ip->nn_descent_niter = 32;
+  h->ip->nn_descent_niter = dim <= 128 ? 12 : 32;
   if (cuvsCagraIndexCreate(&h->idx)      != CUVS_SUCCESS) goto fail_ip;
   if (cuvsCagraBuild(h->res, h->ip, &dset, h->idx) != CUVS_SUCCESS) goto fail_idx;
   if (pthread_mutex_init(&h->search_mutex, NULL) != 0) goto fail_idx;
@@ -142,12 +142,10 @@ int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
       h->default_itopk = h->sp->itopk_size;
     }
     {
-      /* Reset per call: a previous larger k must not change later search quality/cost. */
-      /* Increase traversal coverage with requested k. In particular top-100
-       * uses 1024 candidates instead of 512; small-k keeps its existing cost.
-       * n is bounded by UINT_MAX, so topk * 8 fits size_t on this 64-bit ABI. */
+      /* High-dimensional graphs need wider traversal for top-100 recall. */
+      const size_t coverage = h->dim <= 128 ? 4 : 8;
       size_t required_itopk = 512;
-      while (required_itopk < (size_t)topk * 8) required_itopk *= 2;
+      while (required_itopk < (size_t)topk * coverage) required_itopk *= 2;
       h->sp->itopk_size = required_itopk > h->default_itopk ? required_itopk : h->default_itopk;
       h->sp->search_width = 4;
       h->sp->algo = MULTI_CTA;
