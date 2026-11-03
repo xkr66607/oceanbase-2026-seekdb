@@ -81,7 +81,7 @@ static void sk_release_workspace(sk_cuvs_index *h, int release_all)
   }
 }
 
-void* seekdb_cuvs_build(const float* base, long n, long dim)
+static void* sk_build_impl(const float* base, long n, long dim)
 {
   size_t base_bytes;
   if (!base || n > UINT_MAX || sk_tensor_bytes(n, dim, sizeof(float), &base_bytes)) return NULL;
@@ -98,10 +98,10 @@ void* seekdb_cuvs_build(const float* base, long n, long dim)
 
   if (cuvsCagraIndexParamsCreate(&h->ip) != CUVS_SUCCESS) goto fail_res;
   h->ip->build_algo = NN_DESCENT;
-  h->ip->graph_degree = 128;
-  /* Build a narrower draft graph; retain the full 128-edge searchable graph.
-   * Keep iteration and traversal budgets independent of this pruning choice. */
-  h->ip->intermediate_graph_degree = 128;
+  h->ip->graph_degree = 64;
+  /* Use the vendor's sparse graph with wider independent MULTI_CTA traversal.
+   * Keep NN-Descent iteration limits; graph and query budgets are tuned together. */
+  h->ip->intermediate_graph_degree = 64;
   h->ip->nn_descent_niter = dim <= 128 ? 12 : 32;
   if (cuvsCagraIndexCreate(&h->idx)      != CUVS_SUCCESS) goto fail_ip;
   if (cuvsCagraBuild(h->res, h->ip, &dset, h->idx) != CUVS_SUCCESS) goto fail_idx;
@@ -116,12 +116,12 @@ fail_res: cuvsResourcesDestroy(h->res); free(h);
   return NULL;
 }
 
-int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
+static int sk_search_impl(void* handle, const float* query, long nq, long topk,
                        unsigned int* out_ids, float* out_dist)
 {
   sk_cuvs_index* h = (sk_cuvs_index*)handle;
   size_t query_bytes, neighbor_bytes, distance_bytes;
-  if (!h || !query || !out_ids || topk > h->n || (uint64_t)topk > SIZE_MAX / 16 ||
+  if (!h || !query || !out_ids || topk > h->n || (uint64_t)topk > SIZE_MAX / 64 ||
       sk_tensor_bytes(nq, h->dim, sizeof(float), &query_bytes) ||
       sk_tensor_bytes(nq, topk, sizeof(unsigned int), &neighbor_bytes) ||
       sk_tensor_bytes(nq, topk, sizeof(float), &distance_bytes)) return 1;
@@ -144,11 +144,12 @@ int seekdb_cuvs_search(void* handle, const float* query, long nq, long topk,
       h->default_itopk = h->sp->itopk_size;
     }
     {
-      /* MULTI_CTA accepts budgets in warp-sized multiples. Keep wider
-       * traversal for high-dimensional top-100 recall; reset it every call. */
-      const size_t coverage = h->dim <= 128 ? 3 : 8;
-      size_t required_itopk = h->dim <= 128 ? 384 : 512;
-      while (required_itopk < (size_t)topk * coverage) required_itopk *= 2;
+      /* More independent CTAs compensate for the smaller outgoing graph and
+       * expose enough parallelism for individual SQL probes. Budgets remain
+       * warp-aligned and are reset on every call, including after large k. */
+      const size_t coverage = 32;
+      size_t required_itopk = ((size_t)topk * coverage + 1023) & ~(size_t)1023;
+      if (required_itopk < 3072) required_itopk = 3072;
       h->sp->itopk_size = required_itopk > h->default_itopk ? required_itopk : h->default_itopk;
       h->sp->search_width = 4;
       h->sp->algo = MULTI_CTA;
@@ -166,7 +167,7 @@ done:
   return rc;
 }
 
-void seekdb_cuvs_free(void* handle)
+static void sk_free_impl(void* handle)
 {
   sk_cuvs_index* h = (sk_cuvs_index*)handle;
   if (!h) return;
@@ -179,7 +180,7 @@ void seekdb_cuvs_free(void* handle)
   free(h);
 }
 
-int seekdb_cuvs_serialize(void* handle, const char* filename)
+static int sk_serialize_impl(void* handle, const char* filename)
 {
   sk_cuvs_index* index = (sk_cuvs_index*)handle;
   if (!index || !filename) return 1;
@@ -190,7 +191,7 @@ int seekdb_cuvs_serialize(void* handle, const char* filename)
   return 0;
 }
 
-void* seekdb_cuvs_deserialize(const char* filename, long n, long dim)
+static void* sk_deserialize_impl(const char* filename, long n, long dim)
 {
   if (!filename || n <= 0 || dim <= 0) return NULL;
   sk_cuvs_index* index = (sk_cuvs_index*)calloc(1, sizeof(*index));
@@ -224,6 +225,161 @@ fail:
   fprintf(stderr, "[seekdb_cuvs] deserialize failed: %s\n", cuvsGetLastErrorText());
   free(index);
   return NULL;
+}
+
+
+/* Keep all calls for an index on one 32MB-stack GPU thread. */
+enum sk_operation { SK_BUILD, SK_LOAD, SK_SEARCH, SK_SAVE, SK_FREE };
+typedef struct sk_job {
+  enum sk_operation operation;
+  const float *base, *query;
+  const char *filename;
+  long n, dim, nq, topk;
+  unsigned int *ids;
+  float *distances;
+  int rc, done;
+  struct sk_job *next;
+} sk_job;
+
+typedef struct {
+  pthread_t thread;
+  pthread_mutex_t mutex;
+  pthread_cond_t available, completed;
+  sk_job *head, *tail;
+  int stopping;
+  void *index;
+} sk_executor;
+
+static void* sk_executor_main(void *argument)
+{
+  sk_executor *e = (sk_executor*)argument;
+  pthread_mutex_lock(&e->mutex);
+  for (;;) {
+    while (!e->head && !e->stopping) pthread_cond_wait(&e->available, &e->mutex);
+    if (!e->head) break;
+    sk_job *job = e->head;
+    e->head = job->next;
+    if (!e->head) e->tail = NULL;
+    pthread_mutex_unlock(&e->mutex);
+    switch (job->operation) {
+      case SK_BUILD:
+        e->index = sk_build_impl(job->base, job->n, job->dim);
+        job->rc = e->index ? 0 : 1;
+        break;
+      case SK_LOAD:
+        e->index = sk_deserialize_impl(job->filename, job->n, job->dim);
+        job->rc = e->index ? 0 : 1;
+        break;
+      case SK_SEARCH:
+        job->rc = sk_search_impl(e->index, job->query, job->nq, job->topk, job->ids, job->distances);
+        break;
+      case SK_SAVE:
+        job->rc = sk_serialize_impl(e->index, job->filename);
+        break;
+      case SK_FREE:
+        sk_free_impl(e->index); e->index = NULL; job->rc = 0;
+        break;
+    }
+    pthread_mutex_lock(&e->mutex);
+    job->done = 1;
+    pthread_cond_broadcast(&e->completed);
+    /* Do not access job after broadcasting: the caller owns its storage. */
+  }
+  pthread_mutex_unlock(&e->mutex);
+  return NULL;
+}
+
+static sk_executor* sk_executor_create(void)
+{
+  sk_executor *e = (sk_executor*)calloc(1, sizeof(*e));
+  if (!e) return NULL;
+  if (pthread_mutex_init(&e->mutex, NULL)) goto fail;
+  if (pthread_cond_init(&e->available, NULL)) goto fail_mutex;
+  if (pthread_cond_init(&e->completed, NULL)) goto fail_available;
+  {
+    pthread_attr_t attributes;
+    if (pthread_attr_init(&attributes)) goto fail_completed;
+    int rc = pthread_attr_setstacksize(&attributes, 32UL * 1024UL * 1024UL);
+    if (!rc) rc = pthread_create(&e->thread, &attributes, sk_executor_main, e);
+    pthread_attr_destroy(&attributes);
+    if (!rc) return e;
+  }
+fail_completed: pthread_cond_destroy(&e->completed);
+fail_available: pthread_cond_destroy(&e->available);
+fail_mutex: pthread_mutex_destroy(&e->mutex);
+fail: free(e); return NULL;
+}
+
+static int sk_executor_call(sk_executor *e, sk_job *job)
+{
+  if (!e) return 1;
+  job->next = NULL; job->done = 0; job->rc = 1;
+  pthread_mutex_lock(&e->mutex);
+  if (e->stopping) { pthread_mutex_unlock(&e->mutex); return 1; }
+  if (e->tail) e->tail->next = job; else e->head = job;
+  e->tail = job;
+  pthread_cond_signal(&e->available);
+  while (!job->done) pthread_cond_wait(&e->completed, &e->mutex);
+  int rc = job->rc;
+  pthread_mutex_unlock(&e->mutex);
+  return rc;
+}
+
+static void sk_executor_destroy(sk_executor *e)
+{
+  pthread_mutex_lock(&e->mutex);
+  e->stopping = 1;
+  pthread_cond_signal(&e->available);
+  pthread_mutex_unlock(&e->mutex);
+  pthread_join(e->thread, NULL);
+  pthread_cond_destroy(&e->completed);
+  pthread_cond_destroy(&e->available);
+  pthread_mutex_destroy(&e->mutex);
+  free(e);
+}
+
+void* seekdb_cuvs_build(const float *base, long n, long dim)
+{
+  size_t bytes;
+  if (!base || n > UINT_MAX || sk_tensor_bytes(n, dim, sizeof(float), &bytes)) return NULL;
+  sk_executor *e = sk_executor_create();
+  if (!e) return NULL;
+  sk_job job = {SK_BUILD}; job.base = base; job.n = n; job.dim = dim;
+  if (sk_executor_call(e, &job)) { sk_executor_destroy(e); return NULL; }
+  return e;
+}
+
+void* seekdb_cuvs_deserialize(const char *filename, long n, long dim)
+{
+  if (!filename || n <= 0 || dim <= 0) return NULL;
+  sk_executor *e = sk_executor_create();
+  if (!e) return NULL;
+  sk_job job = {SK_LOAD}; job.filename = filename; job.n = n; job.dim = dim;
+  if (sk_executor_call(e, &job)) { sk_executor_destroy(e); return NULL; }
+  return e;
+}
+
+int seekdb_cuvs_search(void *handle, const float *query, long nq, long topk,
+                       unsigned int *out_ids, float *out_dist)
+{
+  sk_job job = {SK_SEARCH}; job.query = query; job.nq = nq;
+  job.topk = topk; job.ids = out_ids; job.distances = out_dist;
+  return sk_executor_call((sk_executor*)handle, &job);
+}
+
+int seekdb_cuvs_serialize(void *handle, const char *filename)
+{
+  sk_job job = {SK_SAVE}; job.filename = filename;
+  return sk_executor_call((sk_executor*)handle, &job);
+}
+
+void seekdb_cuvs_free(void *handle)
+{
+  if (!handle) return;
+  sk_executor *e = (sk_executor*)handle;
+  sk_job job = {SK_FREE};
+  sk_executor_call(e, &job);
+  sk_executor_destroy(e);
 }
 
 int seekdb_cuvs_cagra_knn(const float* base, long n, long dim,

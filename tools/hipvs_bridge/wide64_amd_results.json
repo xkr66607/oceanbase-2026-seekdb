@@ -1,0 +1,2475 @@
+{
+  "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS; official seekdb-hipvs image",
+  "parent_commit": "58ec6a560f66c649cd3ba0b20c97e969d33cb393",
+  "frozen_commit": "634888d9b037153fa143d2c913ba4b25503e1d62",
+  "source_sha256": "eb0660f84c1d6ecc0041264ec5f44a5275ceb29da87d1ebefd668855985b3b67",
+  "official_judge": false,
+  "actual_hidden_data_tested": false,
+  "files": {
+    "final/bridge-results.json": [
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          128
+        ],
+        "query_count": 4096,
+        "build_seconds": 2.725781651213765,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              2.7019380377605557,
+              2.9555393899790943,
+              2.998732205014676
+            ],
+            "median_qps": 1385.8722417598951,
+            "recall": 0.9999755859375,
+            "query_latency": [
+              {
+                "max_seconds": 0.011234303005039692,
+                "p99_seconds": 0.0007095627253875137,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.009643890894949436,
+                "p99_seconds": 0.0007658462040126325,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.010124803055077791,
+                "p99_seconds": 0.0007656895322725177,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              3.0194631488993764,
+              3.01221617590636,
+              3.015864583197981
+            ],
+            "median_qps": 1358.151165944148,
+            "recall": 0.99994873046875,
+            "query_latency": [
+              {
+                "max_seconds": 0.009991906117647886,
+                "p99_seconds": 0.0007757290266454219,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.005356566980481148,
+                "p99_seconds": 0.0007722032954916358,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.008606550749391317,
+                "p99_seconds": 0.0007766233291476967,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1366168,
+        "dataset": "sift",
+        "label": "parent-before",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          128
+        ],
+        "query_count": 4096,
+        "build_seconds": 1.6049870918504894,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              2.1031029406003654,
+              2.157870820723474,
+              2.141602347139269
+            ],
+            "median_qps": 1912.586622568562,
+            "recall": 0.9999755859375,
+            "query_latency": [
+              {
+                "max_seconds": 0.010150205343961716,
+                "p99_seconds": 0.0006731379311531783,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.015164738986641169,
+                "p99_seconds": 0.0006793999811634422,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.010747205931693316,
+                "p99_seconds": 0.0006746284430846574,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              2.207155551761389,
+              2.20402742177248,
+              2.2044765413738787
+            ],
+            "median_qps": 1858.0374629195564,
+            "recall": 0.9999633789062501,
+            "query_latency": [
+              {
+                "max_seconds": 0.006519588641822338,
+                "p99_seconds": 0.0006286987569183112,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.010014367755502462,
+                "p99_seconds": 0.0006215241504833104,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.010090036783367395,
+                "p99_seconds": 0.0006263500778004528,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "restored_recall100": 0.9999218750000001,
+        "snapshot_bytes": 192001713,
+        "max_rss_kib": 1116648,
+        "dataset": "sift",
+        "label": "candidate",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          128
+        ],
+        "query_count": 4096,
+        "build_seconds": 2.7171160499565303,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              2.510682925116271,
+              2.818459159694612,
+              2.997562561184168
+            ],
+            "median_qps": 1453.2763357279987,
+            "recall": 0.9999267578125,
+            "query_latency": [
+              {
+                "max_seconds": 0.0009382637217640877,
+                "p99_seconds": 0.0006459895754233003,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.08215039782226086,
+                "p99_seconds": 0.0007185037946328521,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.1323452489450574,
+                "p99_seconds": 0.0007316438481211662,
+                "over_100ms": 1,
+                "slow_queries": [
+                  {
+                    "query": 272,
+                    "seconds": 0.1323452489450574
+                  }
+                ]
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              2.864976039621979,
+              2.8909676331095397,
+              2.8669855380430818
+            ],
+            "median_qps": 1428.678291413987,
+            "recall": 0.9999365234375001,
+            "query_latency": [
+              {
+                "max_seconds": 0.008246950805187225,
+                "p99_seconds": 0.0007385001517832279,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.018984800204634666,
+                "p99_seconds": 0.0007405472686514259,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.009132497012615204,
+                "p99_seconds": 0.000736721558496356,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1364840,
+        "dataset": "sift",
+        "label": "parent-after",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 4.947311878204346,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.621230904944241,
+              0.6221979609690607,
+              0.6214503790251911
+            ],
+            "median_qps": 1647.7582676934712,
+            "recall": 0.9007812500000001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006303386762738228,
+                "p99_seconds": 0.0006185515969991684,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0008668047375977039,
+                "p99_seconds": 0.0006244478793814778,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006531490944325924,
+                "p99_seconds": 0.0006213249638676643,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.6415155921131372,
+              0.6425466388463974,
+              0.6422786680050194
+            ],
+            "median_qps": 1594.3235405601192,
+            "recall": 0.9631542968750001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006431001238524914,
+                "p99_seconds": 0.0006384109519422055,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.000848074909299612,
+                "p99_seconds": 0.0006391644757241011,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006722388789057732,
+                "p99_seconds": 0.0006379781756550073,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1488944,
+        "dataset": "sphere256-confirm",
+        "label": "parent-before",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 3.9957217993214726,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.5116550880484283,
+              0.5161602683365345,
+              0.497548608109355
+            ],
+            "median_qps": 2001.3482205478979,
+            "recall": 0.9955078125,
+            "query_latency": [
+              {
+                "max_seconds": 0.011002838145941496,
+                "p99_seconds": 0.0005276185320690274,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.017904143314808607,
+                "p99_seconds": 0.0005055871000513435,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006366088055074215,
+                "p99_seconds": 0.0005035785818472505,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.5894367815926671,
+              0.5868143970146775,
+              0.5870616887696087
+            ],
+            "median_qps": 1744.2800638994975,
+            "recall": 0.995791015625,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006515486165881157,
+                "p99_seconds": 0.0005940970219671726,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006570890545845032,
+                "p99_seconds": 0.0005901356367394328,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007442370988428593,
+                "p99_seconds": 0.0005903704045340419,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "restored_recall100": 0.9953125,
+        "snapshot_bytes": 320001713,
+        "max_rss_kib": 1238396,
+        "dataset": "sphere256-confirm",
+        "label": "candidate",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 4.975143019109964,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.6343772131949663,
+              0.6345947138033807,
+              0.6344029898755252
+            ],
+            "median_qps": 1614.115974139587,
+            "recall": 0.9036132812500001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006348886527121067,
+                "p99_seconds": 0.000630514589138329,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0008719861507415771,
+                "p99_seconds": 0.000633560954593122,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007187081500887871,
+                "p99_seconds": 0.000631492817774415,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.6528258249163628,
+              0.653194413986057,
+              0.6602595509029925
+            ],
+            "median_qps": 1567.680277225791,
+            "recall": 0.9640625,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006582890637218952,
+                "p99_seconds": 0.0006523254560306668,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006680688820779324,
+                "p99_seconds": 0.0006539926491677761,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.007111133076250553,
+                "p99_seconds": 0.0006540923891589045,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1485984,
+        "dataset": "sphere256-confirm",
+        "label": "parent-after",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 4.378470641095191,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.6269553052261472,
+              0.6270256559364498,
+              0.6265186103992164
+            ],
+            "median_qps": 1633.2902703975622,
+            "recall": 0.9273437500000001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006362786516547203,
+                "p99_seconds": 0.0006248802645131945,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007485379464924335,
+                "p99_seconds": 0.0006268877396360039,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.000657849945127964,
+                "p99_seconds": 0.0006266238633543253,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.6448695361614227,
+              0.6454054811038077,
+              0.6449290248565376
+            ],
+            "median_qps": 1587.7716159972574,
+            "recall": 0.9454980468749999,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006483690813183784,
+                "p99_seconds": 0.0006436175527051091,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007922868244349957,
+                "p99_seconds": 0.0006445124885067344,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006658686324954033,
+                "p99_seconds": 0.0006441400479525328,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1488940,
+        "dataset": "gaussian256-confirm",
+        "label": "parent-before",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 3.440599778201431,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.49513951735571027,
+              0.4945457698777318,
+              0.49427570728585124
+            ],
+            "median_qps": 2070.5869150456324,
+            "recall": 0.9789062500000001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0008428962901234627,
+                "p99_seconds": 0.0005080753657966852,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006685391999781132,
+                "p99_seconds": 0.0005001555522903799,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0005169510841369629,
+                "p99_seconds": 0.0005005937675014138,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.5832935441285372,
+              0.5829213559627533,
+              0.5799442259594798
+            ],
+            "median_qps": 1756.6692136519187,
+            "recall": 0.9730371093750001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0007911566644906998,
+                "p99_seconds": 0.0005856120772659778,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.000601659994572401,
+                "p99_seconds": 0.0005888654384762048,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007405881769955158,
+                "p99_seconds": 0.0005856806878000498,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "restored_recall100": 0.9773437500000001,
+        "snapshot_bytes": 320001713,
+        "max_rss_kib": 1237904,
+        "dataset": "gaussian256-confirm",
+        "label": "candidate",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 4.384670082945377,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.6304259281605482,
+              0.6303101531229913,
+              0.6297267787158489
+            ],
+            "median_qps": 1624.5970256490357,
+            "recall": 0.9257812500000001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0007288982160389423,
+                "p99_seconds": 0.0006277269590646028,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007000090554356575,
+                "p99_seconds": 0.0006288632843643426,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006667496636509895,
+                "p99_seconds": 0.0006270585814490915,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.6492459787987173,
+              0.6507668578997254,
+              0.6493053790181875
+            ],
+            "median_qps": 1577.069947500492,
+            "recall": 0.944677734375,
+            "query_latency": [
+              {
+                "max_seconds": 0.0007943371310830116,
+                "p99_seconds": 0.0006482718512415886,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006860489957034588,
+                "p99_seconds": 0.0006596544338390232,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006797588430345058,
+                "p99_seconds": 0.0006494331639260054,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1488604,
+        "dataset": "gaussian256-confirm",
+        "label": "parent-after",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 4.581353260204196,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.6394010209478438,
+              0.6395417428575456,
+              0.6658116979524493
+            ],
+            "median_qps": 1601.1464637548927,
+            "recall": 1.0,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006574802100658417,
+                "p99_seconds": 0.0006403279351070523,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007468080148100853,
+                "p99_seconds": 0.0006423037825152277,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.01396347675472498,
+                "p99_seconds": 0.0006429335102438926,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.6704424400813878,
+              0.6596348169259727,
+              0.6656937459483743
+            ],
+            "median_qps": 1538.2448854783338,
+            "recall": 0.999951171875,
+            "query_latency": [
+              {
+                "max_seconds": 0.01034253416582942,
+                "p99_seconds": 0.0006719255447387695,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006978991441428661,
+                "p99_seconds": 0.0006691753678023815,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.006624503992497921,
+                "p99_seconds": 0.0006695312075316906,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1487424,
+        "dataset": "anisotropic256-confirm",
+        "label": "parent-before",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 3.705741473007947,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.5084447520785034,
+              0.5076873637735844,
+              0.5074083553627133
+            ],
+            "median_qps": 2016.9893384556995,
+            "recall": 1.0,
+            "query_latency": [
+              {
+                "max_seconds": 0.0005562710575759411,
+                "p99_seconds": 0.0005345541797578334,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006850389763712883,
+                "p99_seconds": 0.0005160285253077746,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0005295919254422188,
+                "p99_seconds": 0.000516638308763504,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.6025505112484097,
+              0.6145952641963959,
+              0.5920864772051573
+            ],
+            "median_qps": 1699.4425876071357,
+            "recall": 0.999970703125,
+            "query_latency": [
+              {
+                "max_seconds": 0.011627633590251207,
+                "p99_seconds": 0.0005947277694940567,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.012287613935768604,
+                "p99_seconds": 0.0006000237306579947,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0008241171017289162,
+                "p99_seconds": 0.0005954059259966016,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "restored_recall100": 1.0,
+        "snapshot_bytes": 320001713,
+        "max_rss_kib": 1240444,
+        "dataset": "anisotropic256-confirm",
+        "label": "candidate",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 4.6544967871159315,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.7093550050631166,
+              0.6621897872537374,
+              0.6373499957844615
+            ],
+            "median_qps": 1546.384465164855,
+            "recall": 0.99990234375,
+            "query_latency": [
+              {
+                "max_seconds": 0.07457881001755595,
+                "p99_seconds": 0.0006412113877013326,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.016149905044585466,
+                "p99_seconds": 0.0006521191587671637,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0008851159363985062,
+                "p99_seconds": 0.0006391613185405731,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.6567662130109966,
+              0.6571881114505231,
+              0.6813643556088209
+            ],
+            "median_qps": 1558.153566929052,
+            "recall": 0.9999316406250001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006719590164721012,
+                "p99_seconds": 0.0006680251238867641,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006827688775956631,
+                "p99_seconds": 0.0006677550263702869,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.02395519195124507,
+                "p99_seconds": 0.0006702926801517606,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1489936,
+        "dataset": "anisotropic256-confirm",
+        "label": "parent-after",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 4.720909750089049,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.7084608152508736,
+              0.6990332873538136,
+              0.6888096327893436
+            ],
+            "median_qps": 1464.8801688348003,
+            "recall": 0.9945312500000001,
+            "query_latency": [
+              {
+                "max_seconds": 0.012596332002431154,
+                "p99_seconds": 0.0007065328303724527,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.010239589028060436,
+                "p99_seconds": 0.0007055298006162047,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007347678765654564,
+                "p99_seconds": 0.0007049224991351366,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.7130515296012163,
+              0.7410870548337698,
+              0.7261165953241289
+            ],
+            "median_qps": 1410.2418352563611,
+            "recall": 0.9915820312500001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0007746182382106781,
+                "p99_seconds": 0.0007458108430728316,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.013361090794205666,
+                "p99_seconds": 0.0007474194979295134,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.012632091995328665,
+                "p99_seconds": 0.0007442954555153846,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1488940,
+        "dataset": "clusters256-confirm",
+        "label": "parent-before",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 3.6544828792102635,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.5138101242482662,
+              0.5139928450807929,
+              0.5147579149343073
+            ],
+            "median_qps": 1992.2456310438342,
+            "recall": 0.999609375,
+            "query_latency": [
+              {
+                "max_seconds": 0.0005403612740337849,
+                "p99_seconds": 0.0005346131697297096,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.000551851000636816,
+                "p99_seconds": 0.0005340690584853292,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.000556211918592453,
+                "p99_seconds": 0.0005339804897084832,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.5848405137658119,
+              0.58506681304425,
+              0.5892031448893249
+            ],
+            "median_qps": 1750.2274563683932,
+            "recall": 0.998486328125,
+            "query_latency": [
+              {
+                "max_seconds": 0.0008379868231713772,
+                "p99_seconds": 0.0005868703033775091,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006178803741931915,
+                "p99_seconds": 0.0005882881348952651,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.002383753191679716,
+                "p99_seconds": 0.0005950286565348506,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "restored_recall100": 0.9989062500000001,
+        "snapshot_bytes": 320001713,
+        "max_rss_kib": 1239464,
+        "dataset": "clusters256-confirm",
+        "label": "candidate",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          256
+        ],
+        "query_count": 1024,
+        "build_seconds": 4.619872434064746,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.7049713479354978,
+              0.6711318981833756,
+              0.6702556372620165
+            ],
+            "median_qps": 1525.780554868231,
+            "recall": 0.99365234375,
+            "query_latency": [
+              {
+                "max_seconds": 0.016215238720178604,
+                "p99_seconds": 0.000690699964761734,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0010617338120937347,
+                "p99_seconds": 0.0006897291075438261,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007165977731347084,
+                "p99_seconds": 0.0006885513011366129,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.7057093731127679,
+              0.7247881819494069,
+              0.7060970668680966
+            ],
+            "median_qps": 1450.225539870837,
+            "recall": 0.9916015625000001,
+            "query_latency": [
+              {
+                "max_seconds": 0.008478897623717785,
+                "p99_seconds": 0.0007296657608821988,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.01961571630090475,
+                "p99_seconds": 0.0007296726806089282,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.008636335842311382,
+                "p99_seconds": 0.0007292151870205998,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1489960,
+        "dataset": "clusters256-confirm",
+        "label": "parent-after",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          128
+        ],
+        "query_count": 1024,
+        "build_seconds": 2.6926653920672834,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.5845201471820474,
+              0.58429688308388,
+              0.595121608581394
+            ],
+            "median_qps": 1751.8643368182786,
+            "recall": 0.9668945312500001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0005878712981939316,
+                "p99_seconds": 0.0005831804033368825,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0008398969657719135,
+                "p99_seconds": 0.0005813494278118014,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0008294070139527321,
+                "p99_seconds": 0.000594801539555192,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.6103514390997589,
+              0.6504848729819059,
+              0.6414611861109734
+            ],
+            "median_qps": 1596.3553558217116,
+            "recall": 0.9194335937499999,
+            "query_latency": [
+              {
+                "max_seconds": 0.009127888828516006,
+                "p99_seconds": 0.0006015633884817362,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.01631125807762146,
+                "p99_seconds": 0.0006426847446709871,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0035591148771345615,
+                "p99_seconds": 0.0006418330362066626,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1363920,
+        "dataset": "sphere128-confirm",
+        "label": "parent-before",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          128
+        ],
+        "query_count": 1024,
+        "build_seconds": 1.7221552482806146,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.4355054059997201,
+              0.43540864903479815,
+              0.43475835071876645
+            ],
+            "median_qps": 2351.813640519027,
+            "recall": 0.99990234375,
+            "query_latency": [
+              {
+                "max_seconds": 0.0004651034250855446,
+                "p99_seconds": 0.00044368810951709746,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0005731708370149136,
+                "p99_seconds": 0.0004426627419888973,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0004681129939854145,
+                "p99_seconds": 0.00044066425412893297,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.47597921919077635,
+              0.4999143951572478,
+              0.47597996378317475
+            ],
+            "median_qps": 2151.351060790591,
+            "recall": 0.9998730468750001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006574499420821667,
+                "p99_seconds": 0.0004828975489363074,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.015481082256883383,
+                "p99_seconds": 0.00048190467525273563,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0008297469466924667,
+                "p99_seconds": 0.000481423013843596,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "restored_recall100": 1.0,
+        "snapshot_bytes": 192001713,
+        "max_rss_kib": 1112088,
+        "dataset": "sphere128-confirm",
+        "label": "candidate",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          128
+        ],
+        "query_count": 1024,
+        "build_seconds": 2.659014245029539,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.5666323248296976,
+              0.5665537919849157,
+              0.5765086319297552
+            ],
+            "median_qps": 1807.1683437893612,
+            "recall": 0.96708984375,
+            "query_latency": [
+              {
+                "max_seconds": 0.0007018689066171646,
+                "p99_seconds": 0.0005640197638422251,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0006718598306179047,
+                "p99_seconds": 0.0005630003474652767,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0008158269338309765,
+                "p99_seconds": 0.0005726910987868905,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.584302606061101,
+              0.6193668441846967,
+              0.6317386468872428
+            ],
+            "median_qps": 1653.3012860059405,
+            "recall": 0.9192285156250001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006495397537946701,
+                "p99_seconds": 0.0005814243899658322,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.011235468089580536,
+                "p99_seconds": 0.0006197048118337989,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.009223788976669312,
+                "p99_seconds": 0.0006192620284855366,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1364456,
+        "dataset": "sphere128-confirm",
+        "label": "parent-after",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          128
+        ],
+        "query_count": 1024,
+        "build_seconds": 2.5477647967636585,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.6130029177293181,
+              0.613456245046109,
+              0.6242915722541511
+            ],
+            "median_qps": 1669.2307043398564,
+            "recall": 0.9389648437500001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006181308999657631,
+                "p99_seconds": 0.000611835946328938,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0008041770197451115,
+                "p99_seconds": 0.0006109836231917143,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0008130175992846489,
+                "p99_seconds": 0.0006236807536333799,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.6317214262671769,
+              0.6651779692620039,
+              0.6651440332643688
+            ],
+            "median_qps": 1539.516178134308,
+            "recall": 0.885634765625,
+            "query_latency": [
+              {
+                "max_seconds": 0.0009807050228118896,
+                "p99_seconds": 0.0006499329023063183,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007334379479289055,
+                "p99_seconds": 0.0006645199982449413,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007243789732456207,
+                "p99_seconds": 0.0006655901670455933,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1364452,
+        "dataset": "gaussian128-confirm",
+        "label": "parent-before",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          128
+        ],
+        "query_count": 1024,
+        "build_seconds": 1.6148308720439672,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.44744479143992066,
+              0.44772233720868826,
+              0.44756415393203497
+            ],
+            "median_qps": 2287.94015562627,
+            "recall": 0.99169921875,
+            "query_latency": [
+              {
+                "max_seconds": 0.0004771631211042404,
+                "p99_seconds": 0.0004537508962675929,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0005565420724451542,
+                "p99_seconds": 0.0004548613866791129,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0005018818192183971,
+                "p99_seconds": 0.00045686058700084687,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.481984811834991,
+              0.48081555403769016,
+              0.48068275582045317
+            ],
+            "median_qps": 2129.714796871423,
+            "recall": 0.9903320312500001,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006153914146125317,
+                "p99_seconds": 0.0004906167602166533,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0005191420204937458,
+                "p99_seconds": 0.00048375007696449757,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0004975330084562302,
+                "p99_seconds": 0.00048205705359578133,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "restored_recall100": 0.9898437500000001,
+        "snapshot_bytes": 192001713,
+        "max_rss_kib": 1112896,
+        "dataset": "gaussian128-confirm",
+        "label": "candidate",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      },
+      {
+        "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+        "base_shape": [
+          250000,
+          128
+        ],
+        "query_count": 1024,
+        "build_seconds": 2.550683256238699,
+        "queries_are_individual_calls": true,
+        "repeats": 3,
+        "official_judge": false,
+        "search": {
+          "10": {
+            "seconds": [
+              0.6151604419574142,
+              0.6156296986155212,
+              0.6275834320113063
+            ],
+            "median_qps": 1663.3375587676417,
+            "recall": 0.9412109375000002,
+            "query_latency": [
+              {
+                "max_seconds": 0.0006976290605962276,
+                "p99_seconds": 0.000614456576295197,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007793582044541836,
+                "p99_seconds": 0.0006153711257502436,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0008034682832658291,
+                "p99_seconds": 0.0006263241544365882,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          },
+          "100": {
+            "seconds": [
+              0.6355877951718867,
+              0.6691546039655805,
+              0.6963782259263098
+            ],
+            "median_qps": 1530.2891049863745,
+            "recall": 0.884658203125,
+            "query_latency": [
+              {
+                "max_seconds": 0.0009452751837670803,
+                "p99_seconds": 0.0006604913203045726,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.0007300288416445255,
+                "p99_seconds": 0.0006714743142947555,
+                "over_100ms": 0,
+                "slow_queries": []
+              },
+              {
+                "max_seconds": 0.009474026970565319,
+                "p99_seconds": 0.0007260225526988507,
+                "over_100ms": 0,
+                "slow_queries": []
+              }
+            ]
+          }
+        },
+        "max_rss_kib": 1363176,
+        "dataset": "gaussian128-confirm",
+        "label": "parent-after",
+        "platform": "AMD gfx1100 ROCm7.2.4 fixed hipVS"
+      }
+    ],
+    "final/bridge-summary.json": [
+      {
+        "dataset": "sift",
+        "build_ratio": 1.6956203974496893,
+        "10": {
+          "recall_delta_vs_parent": 0.0,
+          "recall_delta_vs_frozen": 0.0,
+          "query_ratio": 1.3257570770898597
+        },
+        "100": {
+          "recall_delta_vs_parent": 1.46484375000977e-05,
+          "recall_delta_vs_frozen": 0.0,
+          "query_ratio": 1.3347323687481436
+        }
+      },
+      {
+        "dataset": "sphere256-confirm",
+        "build_ratio": 1.2416348529318628,
+        "10": {
+          "recall_delta_vs_parent": 0.09189453124999991,
+          "recall_delta_vs_frozen": 0.09511718749999987,
+          "query_ratio": 1.235069460808371
+        },
+        "100": {
+          "recall_delta_vs_parent": 0.03172851562500001,
+          "recall_delta_vs_frozen": 0.16109375000000004,
+          "query_ratio": 1.1036642962168597
+        }
+      },
+      {
+        "dataset": "gaussian256-confirm",
+        "build_ratio": 1.2734902762537361,
+        "10": {
+          "recall_delta_vs_parent": 0.051562499999999956,
+          "recall_delta_vs_frozen": 0.030566406249999956,
+          "query_ratio": 1.2705644290545526
+        },
+        "100": {
+          "recall_delta_vs_parent": 0.027539062500000155,
+          "recall_delta_vs_frozen": 0.07355468750000016,
+          "query_ratio": 1.1122900876848731
+        }
+      },
+      {
+        "dataset": "anisotropic256-confirm",
+        "build_ratio": 1.2461541252395294,
+        "10": {
+          "recall_delta_vs_parent": 0.0,
+          "recall_delta_vs_frozen": 0.0,
+          "query_ratio": 1.2971787660287752
+        },
+        "100": {
+          "recall_delta_vs_parent": 1.9531249999982236e-05,
+          "recall_delta_vs_frozen": 0.0016699218750000355,
+          "query_ratio": 1.102978798304413
+        }
+      },
+      {
+        "dataset": "clusters256-confirm",
+        "build_ratio": 1.2779895942722743,
+        "10": {
+          "recall_delta_vs_parent": 0.005078124999999933,
+          "recall_delta_vs_frozen": 0.004589843750000044,
+          "query_ratio": 1.3425922162638104
+        },
+        "100": {
+          "recall_delta_vs_parent": 0.006884765624999956,
+          "recall_delta_vs_frozen": 0.01848632812499995,
+          "query_ratio": 1.2268724133212792
+        }
+      },
+      {
+        "dataset": "sphere128-confirm",
+        "build_ratio": 1.5537738663340295,
+        "10": {
+          "recall_delta_vs_parent": 0.03281250000000002,
+          "recall_delta_vs_frozen": 0.011035156249999956,
+          "query_ratio": 1.3298842441112302
+        },
+        "100": {
+          "recall_delta_vs_parent": 0.08043945312500023,
+          "recall_delta_vs_frozen": 0.03566406250000009,
+          "query_ratio": 1.2867885362865161
+        }
+      },
+      {
+        "dataset": "gaussian128-confirm",
+        "build_ratio": 1.5786322088792533,
+        "10": {
+          "recall_delta_vs_parent": 0.05048828124999982,
+          "recall_delta_vs_frozen": 0.0009765625,
+          "query_ratio": 1.381180542076664
+        },
+        "100": {
+          "recall_delta_vs_parent": 0.10469726562500015,
+          "recall_delta_vs_frozen": 0.024042968750000115,
+          "query_ratio": 1.3726446430917545
+        }
+      }
+    ],
+    "final/memory-summary.json": [
+      {
+        "dataset": "sift",
+        "sampled_gpu_peak_ratio": 0.9028213166144201,
+        "measurement": {
+          "completed": true,
+          "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+          "source": "hipMemGetInfo on the benchmark process's default GPU",
+          "samples": 90,
+          "interval_seconds": 0.02,
+          "initial_used_bytes": 88080384,
+          "peak_device_used_bytes": 603979776,
+          "total_device_bytes": 51522830336,
+          "max_process_rss_kib": 1118836,
+          "official_judge": false
+        }
+      },
+      {
+        "dataset": "sphere256-confirm",
+        "sampled_gpu_peak_ratio": 0.9184210526315789,
+        "measurement": {
+          "completed": true,
+          "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+          "source": "hipMemGetInfo on the benchmark process's default GPU",
+          "samples": 202,
+          "interval_seconds": 0.02,
+          "initial_used_bytes": 88080384,
+          "peak_device_used_bytes": 731906048,
+          "total_device_bytes": 51522830336,
+          "max_process_rss_kib": 1239612,
+          "official_judge": false
+        }
+      },
+      {
+        "dataset": "gaussian256-confirm",
+        "sampled_gpu_peak_ratio": 0.9184210526315789,
+        "measurement": {
+          "completed": true,
+          "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+          "source": "hipMemGetInfo on the benchmark process's default GPU",
+          "samples": 179,
+          "interval_seconds": 0.02,
+          "initial_used_bytes": 88080384,
+          "peak_device_used_bytes": 731906048,
+          "total_device_bytes": 51522830336,
+          "max_process_rss_kib": 1238588,
+          "official_judge": false
+        }
+      },
+      {
+        "dataset": "anisotropic256-confirm",
+        "sampled_gpu_peak_ratio": 0.9184210526315789,
+        "measurement": {
+          "completed": true,
+          "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+          "source": "hipMemGetInfo on the benchmark process's default GPU",
+          "samples": 195,
+          "interval_seconds": 0.02,
+          "initial_used_bytes": 88080384,
+          "peak_device_used_bytes": 731906048,
+          "total_device_bytes": 51522830336,
+          "max_process_rss_kib": 1240632,
+          "official_judge": false
+        }
+      },
+      {
+        "dataset": "clusters256-confirm",
+        "sampled_gpu_peak_ratio": 0.9184210526315789,
+        "measurement": {
+          "completed": true,
+          "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+          "source": "hipMemGetInfo on the benchmark process's default GPU",
+          "samples": 191,
+          "interval_seconds": 0.02,
+          "initial_used_bytes": 88080384,
+          "peak_device_used_bytes": 731906048,
+          "total_device_bytes": 51522830336,
+          "max_process_rss_kib": 1239608,
+          "official_judge": false
+        }
+      },
+      {
+        "dataset": "sphere128-confirm",
+        "sampled_gpu_peak_ratio": 0.9028213166144201,
+        "measurement": {
+          "completed": true,
+          "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+          "source": "hipMemGetInfo on the benchmark process's default GPU",
+          "samples": 97,
+          "interval_seconds": 0.02,
+          "initial_used_bytes": 88080384,
+          "peak_device_used_bytes": 603979776,
+          "total_device_bytes": 51522830336,
+          "max_process_rss_kib": 1114616,
+          "official_judge": false
+        }
+      },
+      {
+        "dataset": "gaussian128-confirm",
+        "sampled_gpu_peak_ratio": 0.9028213166144201,
+        "measurement": {
+          "completed": true,
+          "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+          "source": "hipMemGetInfo on the benchmark process's default GPU",
+          "samples": 86,
+          "interval_seconds": 0.02,
+          "initial_used_bytes": 88080384,
+          "peak_device_used_bytes": 603979776,
+          "total_device_bytes": 51522830336,
+          "max_process_rss_kib": 1114612,
+          "official_judge": false
+        }
+      }
+    ],
+    "final/data-manifest.json": [
+      {
+        "dataset": "sift",
+        "seed": null,
+        "base_sha256": "2aea8fcd33e9260aa517f82bff544164bcbd669a7bf2932eccbf91062988b7aa",
+        "queries": 4096
+      },
+      {
+        "dataset": "sphere256-confirm",
+        "seed": 202611038,
+        "base_sha256": "fbc63ed01e0060d5da48e840fcc122ccffc3943df4d6881f031b8d842cb459a9",
+        "queries": 1024
+      },
+      {
+        "dataset": "gaussian256-confirm",
+        "seed": 202611039,
+        "base_sha256": "bfcaac3fdb595a238e0d4396ef731ec68b8ebe64f856b25a136e89a0f54847fe",
+        "queries": 1024
+      },
+      {
+        "dataset": "anisotropic256-confirm",
+        "seed": 202611040,
+        "base_sha256": "76128b710367293fe9cbe18a0d538e6d67d3293a05b2a1d0d76d3e62a7b3e5fc",
+        "queries": 1024
+      },
+      {
+        "dataset": "clusters256-confirm",
+        "seed": 202611041,
+        "base_sha256": "cf518bb6047bb49e8381d01aa6f2ad60cce1f962c303358031fe8fc264c95868",
+        "queries": 1024
+      },
+      {
+        "dataset": "sphere128-confirm",
+        "seed": 202611042,
+        "base_sha256": "4d0529115711087e6ecae9da13ae09182d37293cf4490ad3588494c12548d643",
+        "queries": 1024
+      },
+      {
+        "dataset": "gaussian128-confirm",
+        "seed": 202611043,
+        "base_sha256": "16394907ccead9951a3235e4aa7352828e6850ac91a628bf064e1523ffd38359",
+        "queries": 1024
+      }
+    ],
+    "final/completion.json": {
+      "source_sha256": "98afa7976104ea7af1008f47bd897ba497de02d111bef099a06c14f32fe0a60f",
+      "api_checks": [
+        "workspace-32",
+        "workspace-128",
+        "workspace-256",
+        "persistence-write",
+        "persistence-read"
+      ],
+      "official_judge": false,
+      "actual_hidden_data_tested": false,
+      "sql_tested": true
+    },
+    "final/sql-lifecycle.json": {
+      "status": "PASS",
+      "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+      "observer": "/workspace/amd-validation-next/source/build_release/src/observer/seekdb",
+      "cases": [
+        {
+          "dimension": 128,
+          "rows": 10000,
+          "ddl_and_first_query_seconds": 1.1545746843330562,
+          "10": {
+            "recall": 1.0,
+            "qps": 932.181167031815
+          },
+          "100": {
+            "recall": 1.0,
+            "qps": 792.5017637651999
+          }
+        },
+        {
+          "dimension": 256,
+          "rows": 10000,
+          "ddl_and_first_query_seconds": 1.0287260147742927,
+          "10": {
+            "recall": 1.0,
+            "qps": 1114.5527805844433
+          },
+          "100": {
+            "recall": 1.0,
+            "qps": 811.7758952723628
+          }
+        }
+      ],
+      "restart": true,
+      "cpu_vsag": true,
+      "mutations": true,
+      "official_judge": false
+    },
+    "final/sql-final-sift-candidate.json": {
+      "label": "candidate",
+      "dataset": "sift",
+      "rows": 250000,
+      "dimension": 128,
+      "queries": 4096,
+      "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+      "official_judge": false,
+      "search": {
+        "10": {
+          "qps": 1266.3322989323267,
+          "recall": 0.9999755859375,
+          "max_seconds": 0.003950322978198528,
+          "p99_seconds": 0.0009944839170202618,
+          "over_100ms": 0
+        },
+        "100": {
+          "qps": 864.4542596432017,
+          "recall": 0.99997314453125,
+          "max_seconds": 0.010634914971888065,
+          "p99_seconds": 0.0013408348895609383,
+          "over_100ms": 0
+        }
+      },
+      "loaded_candidate_library": true,
+      "load_seconds_not_scored": 10.441408168990165,
+      "ddl_seconds": 5.460625319276005,
+      "build_including_first_query_seconds": 5.479733080137521,
+      "observer_peak_rss_kib": 1857268,
+      "status": "PASS"
+    },
+    "final/sql-final-sphere256-confirm-candidate.json": {
+      "label": "candidate",
+      "dataset": "sphere256-confirm",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "library": "/workspace/amd-validation-next/worker64final/libseekdb_cuvs_bridge.so",
+      "official_judge": false,
+      "search": {
+        "10": {
+          "qps": 1297.749012077324,
+          "recall": 0.99619140625,
+          "max_seconds": 0.0012174728326499462,
+          "p99_seconds": 0.0009482526732608672,
+          "over_100ms": 0
+        },
+        "100": {
+          "qps": 805.0323985329353,
+          "recall": 0.9958203125,
+          "max_seconds": 0.0017184852622449398,
+          "p99_seconds": 0.0014383883960545061,
+          "over_100ms": 0
+        }
+      },
+      "loaded_candidate_library": true,
+      "load_seconds_not_scored": 25.468915716279298,
+      "ddl_seconds": 10.491794629022479,
+      "build_including_first_query_seconds": 10.508886707015336,
+      "observer_peak_rss_kib": 3367616,
+      "status": "PASS"
+    },
+    "parent-sql/sql-sift-parent-before.json": {
+      "label": "parent-before",
+      "dataset": "sift",
+      "rows": 250000,
+      "dimension": 128,
+      "queries": 4096,
+      "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+      "official_judge": false,
+      "search": {
+        "10": {
+          "qps": 216.01861702213125,
+          "recall": 0.9999755859375,
+          "max_seconds": 0.008928074967116117,
+          "p99_seconds": 0.0057887981180101645,
+          "over_100ms": 0
+        },
+        "100": {
+          "qps": 202.77541397099787,
+          "recall": 0.99995361328125,
+          "max_seconds": 0.008436680305749178,
+          "p99_seconds": 0.0061431616079062265,
+          "over_100ms": 0
+        }
+      },
+      "loaded_candidate_library": true,
+      "load_seconds_not_scored": 11.376153135672212,
+      "ddl_seconds": 7.287207707297057,
+      "build_including_first_query_seconds": 7.310921519063413,
+      "observer_peak_rss_kib": 2130884,
+      "status": "PASS"
+    },
+    "parent-sql/sql-sphere256-confirm-parent-before.json": {
+      "label": "parent-before",
+      "dataset": "sphere256-confirm",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+      "official_judge": false,
+      "search": {
+        "10": {
+          "qps": 216.65164418364918,
+          "recall": 0.90087890625,
+          "max_seconds": 0.21296971710398793,
+          "p99_seconds": 0.005348085016012191,
+          "over_100ms": 1
+        },
+        "100": {
+          "qps": 182.24657656072242,
+          "recall": 0.96306640625,
+          "max_seconds": 0.7598570478148758,
+          "p99_seconds": 0.008596622943878142,
+          "over_100ms": 1
+        }
+      },
+      "loaded_candidate_library": true,
+      "load_seconds_not_scored": 24.53127307072282,
+      "ddl_seconds": 11.541383113712072,
+      "build_including_first_query_seconds": 11.5626221857965,
+      "observer_peak_rss_kib": 3753580,
+      "status": "PASS"
+    },
+    "parent-sql/sql-sphere256-confirm-parent-after.json": {
+      "label": "parent-after",
+      "dataset": "sphere256-confirm",
+      "rows": 250000,
+      "dimension": 256,
+      "queries": 1024,
+      "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+      "official_judge": false,
+      "search": {
+        "10": {
+          "qps": 223.64858124073686,
+          "recall": 0.90703125,
+          "max_seconds": 0.0056819431483745575,
+          "p99_seconds": 0.005099791376851499,
+          "over_100ms": 0
+        },
+        "100": {
+          "qps": 211.1274637472092,
+          "recall": 0.964384765625,
+          "max_seconds": 0.014602456707507372,
+          "p99_seconds": 0.007472644415684039,
+          "over_100ms": 0
+        }
+      },
+      "loaded_candidate_library": true,
+      "load_seconds_not_scored": 24.2184373838827,
+      "ddl_seconds": 11.122635929845273,
+      "build_including_first_query_seconds": 11.1458835657686,
+      "observer_peak_rss_kib": 3676600,
+      "status": "PASS"
+    },
+    "parent-sql/sql-sift-parent-after.json": {
+      "label": "parent-after",
+      "dataset": "sift",
+      "rows": 250000,
+      "dimension": 128,
+      "queries": 4096,
+      "library": "/workspace/amd-validation-next/parent/libseekdb_cuvs_bridge.so",
+      "official_judge": false,
+      "search": {
+        "10": {
+          "qps": 224.83693704137735,
+          "recall": 0.999951171875,
+          "max_seconds": 0.011795592028647661,
+          "p99_seconds": 0.005481025180779398,
+          "over_100ms": 0
+        },
+        "100": {
+          "qps": 206.3274833177306,
+          "recall": 0.9999462890625,
+          "max_seconds": 0.006509685423225164,
+          "p99_seconds": 0.005985010019503535,
+          "over_100ms": 0
+        }
+      },
+      "loaded_candidate_library": true,
+      "load_seconds_not_scored": 11.446323562413454,
+      "ddl_seconds": 7.052625645883381,
+      "build_including_first_query_seconds": 7.075742421671748,
+      "observer_peak_rss_kib": 2125960,
+      "status": "PASS"
+    },
+    "frozen/sphere256-confirm-frozen.json": {
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "base_shape": [
+        250000,
+        256
+      ],
+      "query_count": 1024,
+      "build_seconds": 42.59836771711707,
+      "queries_are_individual_calls": true,
+      "repeats": 1,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            3.7904866309836507
+          ],
+          "median_qps": 270.1500096662435,
+          "recall": 0.9003906250000001
+        },
+        "100": {
+          "seconds": [
+            3.8014826592989266
+          ],
+          "median_qps": 269.3685837274994,
+          "recall": 0.834697265625
+        }
+      },
+      "max_rss_kib": 2113304
+    },
+    "frozen/sphere256-confirm-frozen-memory.json": {
+      "completed": true,
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "source": "hipMemGetInfo on the benchmark process's default GPU",
+      "samples": 1051,
+      "interval_seconds": 0.02,
+      "initial_used_bytes": 88080384,
+      "peak_device_used_bytes": 796917760,
+      "total_device_bytes": 51522830336,
+      "max_process_rss_kib": 2113304,
+      "official_judge": false
+    },
+    "frozen/anisotropic256-confirm-frozen-memory.json": {
+      "completed": true,
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "source": "hipMemGetInfo on the benchmark process's default GPU",
+      "samples": 1056,
+      "interval_seconds": 0.02,
+      "initial_used_bytes": 88080384,
+      "peak_device_used_bytes": 796917760,
+      "total_device_bytes": 51522830336,
+      "max_process_rss_kib": 2111748,
+      "official_judge": false
+    },
+    "frozen/gaussian256-confirm-frozen-memory.json": {
+      "completed": true,
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "source": "hipMemGetInfo on the benchmark process's default GPU",
+      "samples": 1080,
+      "interval_seconds": 0.02,
+      "initial_used_bytes": 88080384,
+      "peak_device_used_bytes": 796917760,
+      "total_device_bytes": 51522830336,
+      "max_process_rss_kib": 2114920,
+      "official_judge": false
+    },
+    "frozen/gaussian256-confirm-frozen.json": {
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "base_shape": [
+        250000,
+        256
+      ],
+      "query_count": 1024,
+      "build_seconds": 42.58533140504733,
+      "queries_are_individual_calls": true,
+      "repeats": 1,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            3.825722353067249
+          ],
+          "median_qps": 267.66187022929523,
+          "recall": 0.9483398437500001
+        },
+        "100": {
+          "seconds": [
+            3.9941714219748974
+          ],
+          "median_qps": 256.3735733439524,
+          "recall": 0.8994824218749999
+        }
+      },
+      "max_rss_kib": 2114920
+    },
+    "frozen/sift-frozen.json": {
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "base_shape": [
+        250000,
+        128
+      ],
+      "query_count": 4096,
+      "build_seconds": 42.22234849026427,
+      "queries_are_individual_calls": true,
+      "repeats": 1,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            12.283229988999665
+          ],
+          "median_qps": 333.4627784115581,
+          "recall": 0.9999755859375
+        },
+        "100": {
+          "seconds": [
+            12.67201104015112
+          ],
+          "median_qps": 323.2320416247959,
+          "recall": 0.9999633789062501
+        }
+      },
+      "max_rss_kib": 1990136
+    },
+    "frozen/anisotropic256-confirm-frozen.json": {
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "base_shape": [
+        250000,
+        256
+      ],
+      "query_count": 1024,
+      "build_seconds": 41.8099727621302,
+      "queries_are_individual_calls": true,
+      "repeats": 1,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            3.7244616388343275
+          ],
+          "median_qps": 274.93906483635817,
+          "recall": 1.0
+        },
+        "100": {
+          "seconds": [
+            3.759030309971422
+          ],
+          "median_qps": 272.4106792338647,
+          "recall": 0.99830078125
+        }
+      },
+      "max_rss_kib": 2111748
+    },
+    "frozen/clusters256-confirm-frozen-memory.json": {
+      "completed": true,
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "source": "hipMemGetInfo on the benchmark process's default GPU",
+      "samples": 1014,
+      "interval_seconds": 0.02,
+      "initial_used_bytes": 88080384,
+      "peak_device_used_bytes": 796917760,
+      "total_device_bytes": 51522830336,
+      "max_process_rss_kib": 2113556,
+      "official_judge": false
+    },
+    "frozen/clusters256-confirm-frozen.json": {
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "base_shape": [
+        250000,
+        256
+      ],
+      "query_count": 1024,
+      "build_seconds": 41.44726335816085,
+      "queries_are_individual_calls": true,
+      "repeats": 1,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            3.642602802719921
+          ],
+          "median_qps": 281.11766653102615,
+          "recall": 0.99501953125
+        },
+        "100": {
+          "seconds": [
+            3.8115346068516374
+          ],
+          "median_qps": 268.6581929911515,
+          "recall": 0.9800000000000001
+        }
+      },
+      "max_rss_kib": 2113556
+    },
+    "frozen/sphere128-confirm-frozen.json": {
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "base_shape": [
+        250000,
+        128
+      ],
+      "query_count": 1024,
+      "build_seconds": 42.522185075096786,
+      "queries_are_individual_calls": true,
+      "repeats": 1,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            3.020860199816525
+          ],
+          "median_qps": 338.97629558037596,
+          "recall": 0.9888671875
+        },
+        "100": {
+          "seconds": [
+            3.461090860888362
+          ],
+          "median_qps": 295.86047901012597,
+          "recall": 0.964208984375
+        }
+      },
+      "max_rss_kib": 1988300
+    },
+    "frozen/sift-frozen-memory.json": {
+      "completed": true,
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "source": "hipMemGetInfo on the benchmark process's default GPU",
+      "samples": 1880,
+      "interval_seconds": 0.02,
+      "initial_used_bytes": 88080384,
+      "peak_device_used_bytes": 668991488,
+      "total_device_bytes": 51522830336,
+      "max_process_rss_kib": 1990136,
+      "official_judge": false
+    },
+    "frozen/gaussian128-confirm-frozen.json": {
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "base_shape": [
+        250000,
+        128
+      ],
+      "query_count": 1024,
+      "build_seconds": 42.56497096223757,
+      "queries_are_individual_calls": true,
+      "repeats": 1,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            2.9845258030109107
+          ],
+          "median_qps": 343.1030815571932,
+          "recall": 0.99072265625
+        },
+        "100": {
+          "seconds": [
+            3.436040150001645
+          ],
+          "median_qps": 298.01747223457494,
+          "recall": 0.9662890625
+        }
+      },
+      "max_rss_kib": 1985740
+    },
+    "frozen/sphere128-confirm-frozen-memory.json": {
+      "completed": true,
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "source": "hipMemGetInfo on the benchmark process's default GPU",
+      "samples": 972,
+      "interval_seconds": 0.02,
+      "initial_used_bytes": 88080384,
+      "peak_device_used_bytes": 668991488,
+      "total_device_bytes": 51522830336,
+      "max_process_rss_kib": 1988300,
+      "official_judge": false
+    },
+    "frozen/gaussian128-confirm-frozen-memory.json": {
+      "completed": true,
+      "library": "/workspace/amd-validation-next/frozen/libseekdb_cuvs_bridge.so",
+      "source": "hipMemGetInfo on the benchmark process's default GPU",
+      "samples": 990,
+      "interval_seconds": 0.02,
+      "initial_used_bytes": 88080384,
+      "peak_device_used_bytes": 668991488,
+      "total_device_bytes": 51522830336,
+      "max_process_rss_kib": 1985740,
+      "official_judge": false
+    },
+    "canonical-verification.json": {
+      "source_sha256": "eb0660f84c1d6ecc0041264ec5f44a5275ceb29da87d1ebefd668855985b3b67",
+      "tested_before_line_ending_normalization": "98afa7976104ea7af1008f47bd897ba497de02d111bef099a06c14f32fe0a60f",
+      "normalized_source_identical": true,
+      "compile_and_gpu_checks": "PASS"
+    },
+    "profile-bench-final.json": {
+      "library": "/workspace/amd-validation-next/canonical64/libseekdb_cuvs_bridge.so",
+      "base_shape": [
+        250000,
+        256
+      ],
+      "query_count": 16,
+      "build_seconds": 4.553744150791317,
+      "queries_are_individual_calls": true,
+      "repeats": 1,
+      "official_judge": false,
+      "search": {
+        "10": {
+          "seconds": [
+            0.008618500083684921
+          ],
+          "median_qps": 1856.4715257459334,
+          "recall": 0.99375
+        },
+        "100": {
+          "seconds": [
+            0.009977553971111774
+          ],
+          "median_qps": 1603.5994439443919,
+          "recall": 0.999375
+        }
+      },
+      "max_rss_kib": 1355076
+    }
+  },
+  "api_logs": {
+    "workspace-32.log": "workspace GPU regression: errors=0\n",
+    "workspace-128.log": "workspace GPU regression: errors=0\n",
+    "workspace-256.log": "workspace GPU regression: errors=0\n",
+    "persistence-write.log": "write: n=10000 top1=0 distance=0\n",
+    "persistence-read.log": "[seekdb_cuvs] snapshot shape mismatch: 10000 x 32, expected 9999 x 32\n[seekdb_cuvs] deserialize failed: (null)\n[seekdb_cuvs] snapshot shape mismatch: 10000 x 32, expected 10000 x 33\n[seekdb_cuvs] deserialize failed: (null)\nread: n=10000 top1=0 distance=0\n"
+  },
+  "full_build_log": "START dependencies\nFINISH dependencies 0 0.019473268184810877\nSTART configure\nFINISH configure 0 3.143571682740003\nSTART full-build\nFINISH full-build 0 540.4825062956661\nFULL_BUILD_PASS /workspace/amd-validation-next/source/build_release/src/observer/seekdb\n",
+  "gpu_profile": {
+    "dispatches": 594,
+    "trace_sha256": "a7c8bbd62fb412704f706d1aef2a53641039bcd4da38ff80d3806ff7837a4747",
+    "kernel_counts": {
+      "void raft::linalg::detail::map_kernel<4, false, float, unsigned long, raft::const_op<float>>(float*, unsigned long, raft::const_op<float>)": 33,
+      "void raft::linalg::detail::map_kernel<4, false, int, long, raft::const_op<int>>(int*, long, raft::const_op<int>)": 1,
+      "void raft::linalg::detail::map_kernel<4, false, int, unsigned long, raft::const_op<int>>(int*, unsigned long, raft::const_op<int>)": 1,
+      "void raft::linalg::detail::map_kernel<8, false, __half, unsigned long, raft::const_op<__half>>(__half*, unsigned long, raft::const_op<__half>)": 1,
+      "void cuvs::neighbors::nn_descent::detail::preprocess_data_kernel<float>(float const*, __half*, int, float*, unsigned long, cuvsDistanceType)": 3,
+      "void cuvs::neighbors::nn_descent::detail::add_rev_edges_kernel<int>(int const*, int*, int, HIP_vector_type<int, 2u>*)": 64,
+      "void cuvs::neighbors::nn_descent::detail::local_join_kernel<512, int, cuvs::neighbors::nn_descent::detail::InternalID_t<int>, raft::identity_op>(int const*, int const*, HIP_vector_type<int, 2u> const*, int const*, int const*, HIP_vector_type<int, 2u> const*, int, __half const*, int, cuvs::neighbors::nn_descent::detail::InternalID_t<int>*, float*, int, int*, float*, cuvsDistanceType, raft::identity_op, unsigned long, unsigned long)": 32,
+      "void cuvs::neighbors::cagra::detail::graph::(anonymous namespace)::kern_sort<float, unsigned int, 2>(float const*, unsigned int, unsigned int, unsigned int*, unsigned int, unsigned int, cuvsDistanceType)": 1,
+      "__amd_rocclr_fillBufferAligned": 6,
+      "void cuvs::neighbors::cagra::detail::graph::(anonymous namespace)::kern_prune<1024, unsigned int>(unsigned int const*, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned char*, unsigned int*, unsigned long*)": 1,
+      "__amd_rocclr_copyBuffer": 193,
+      "void cuvs::neighbors::cagra::detail::graph::(anonymous namespace)::kern_make_rev_graph<unsigned int>(unsigned int const*, unsigned int*, unsigned int*, unsigned int, unsigned int)": 64,
+      "void cuvs::neighbors::cagra::detail::multi_cta_search::set_value_batch_kernel<unsigned int>(unsigned int*, unsigned long, unsigned int, unsigned long, unsigned long)": 64,
+      "void cuvs::neighbors::cagra::detail::standard_dataset_descriptor_init_kernel<(cuvsDistanceType)0, 16u, 256u, float, unsigned int, float>(cuvs::neighbors::cagra::detail::dataset_descriptor_base_t<float, unsigned int, float>*, float const*, unsigned int, unsigned int, unsigned int)": 1,
+      "__amd_rocclr_initHeap": 1,
+      "void cuvs::neighbors::cagra::detail::multi_cta_search::search_kernel<128u, cuvs::neighbors::cagra::detail::dataset_descriptor_base_t<float, unsigned int, float>, cuvs::neighbors::filtering::none_sample_filter>(cuvs::neighbors::cagra::detail::dataset_descriptor_base_t<float, unsigned int, float>::INDEX_T*, cuvs::neighbors::cagra::detail::dataset_descriptor_base_t<float, unsigned int, float>::DISTANCE_T*, cuvs::neighbors::cagra::detail::dataset_descriptor_base_t<float, unsigned int, float> const*, cuvs::neighbors::cagra::detail::dataset_descriptor_base_t<float, unsigned int, float>::DATA_T const*, cuvs::neighbors::cagra::detail::dataset_descriptor_base_t<float, unsigned int, float>::INDEX_T const*, unsigned int, unsigned int, unsigned long, cuvs::neighbors::cagra::detail::dataset_descriptor_base_t<float, unsigned int, float>::INDEX_T const*, unsigned int, unsigned int, cuvs::neighbors::cagra::detail::dataset_descriptor_base_t<float, unsigned int, float>::INDEX_T*, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int*, cuvs::neighbors::filtering::none_sample_filter)": 64,
+      "void cuvs::neighbors::cagra::detail::kern_topk_cta_11<8, 2, 32, 32, unsigned int>(unsigned int, unsigned int, unsigned int, unsigned int const*, unsigned int, unsigned int const*, unsigned int, unsigned int*, unsigned int, unsigned int*, unsigned int, unsigned char*, unsigned int*, bool)": 32,
+      "void cuvs::neighbors::cagra::detail::kern_topk_cta_11<8, 2, 128, 32, unsigned int>(unsigned int, unsigned int, unsigned int, unsigned int const*, unsigned int, unsigned int const*, unsigned int, unsigned int*, unsigned int, unsigned int*, unsigned int, unsigned char*, unsigned int*, bool)": 32
+    }
+  }
+}
