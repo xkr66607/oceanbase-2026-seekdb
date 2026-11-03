@@ -37,11 +37,30 @@ OB_INLINE int compare_binary_retrieval_ids(const common::ObDatum &lhs,
   }
   // CS_TYPE_BINARY compares bytes and then lengths; it does not ignore spaces.
   const uint32_t len = MIN(lhs.len_, rhs.len_);
-  // Expose the common fixed key width to the compiler's optimized memcmp.
-  // Other binary strings retain the same variable-length comparison.
-  cmp_ret = len == 0 ? 0 : len == sizeof(common::ObDocId)
-      ? MEMCMP(lhs.ptr_, rhs.ptr_, sizeof(common::ObDocId))
-      : MEMCMP(lhs.ptr_, rhs.ptr_, len);
+  if (len == 16) {
+    uint64_t left0, right0, left1, right1;
+    // memcpy permits unaligned buffers and avoids aliasing violations. The
+    // builtins expose the fixed width even in builds disabling libc builtins.
+    __builtin_memcpy(&left0, lhs.ptr_, 8);
+    __builtin_memcpy(&right0, rhs.ptr_, 8);
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    left0 = __builtin_bswap64(left0);
+    right0 = __builtin_bswap64(right0);
+#endif
+    if (left0 != right0) {
+      cmp_ret = (left0 > right0) - (left0 < right0);
+    } else {
+      __builtin_memcpy(&left1, lhs.ptr_ + 8, 8);
+      __builtin_memcpy(&right1, rhs.ptr_ + 8, 8);
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+      left1 = __builtin_bswap64(left1);
+      right1 = __builtin_bswap64(right1);
+#endif
+      cmp_ret = (left1 > right1) - (left1 < right1);
+    }
+  } else {
+    cmp_ret = len == 0 ? 0 : MEMCMP(lhs.ptr_, rhs.ptr_, len);
+  }
   if (cmp_ret == 0) {
     cmp_ret = (lhs.len_ > rhs.len_) - (lhs.len_ < rhs.len_);
   }

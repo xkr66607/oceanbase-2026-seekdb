@@ -264,6 +264,28 @@ TEST(FTSHotPath, BinaryIdsMatchGenericComparison)
   }
 }
 
+TEST(FTSHotPath, FixedWidthBinaryIdsMatchUnalignedByteOrder)
+{
+  auto reference = ObDatumFuncs::get_basic_func(ObVarcharType, CS_TYPE_BINARY)->null_first_cmp_;
+  for (int alignment = 0; alignment < 8; ++alignment) {
+    for (int offset = 0; offset < 16; ++offset) {
+      for (int value = 0; value < 256; ++value) {
+        std::string left(40, 'x'), right(40, 'x');
+        right[alignment + offset] = static_cast<char>(value);
+        for (int extra : {0, 1, 8}) {
+          ObDatum a, b;
+          a.set_string(left.data() + alignment, 16);
+          b.set_string(right.data() + alignment, 16 + extra);
+          int expected = 0, actual = 0;
+          ASSERT_EQ(OB_SUCCESS, reference(a, b, expected, nullptr));
+          ASSERT_EQ(OB_SUCCESS, compare_binary_retrieval_ids(a, b, actual, nullptr));
+          ASSERT_EQ((expected > 0) - (expected < 0), (actual > 0) - (actual < 0));
+        }
+      }
+    }
+  }
+}
+
 static std::vector<std::string> reference_english(const std::string &doc, const ObCharsetInfo *cs)
 {
   std::vector<std::string> result;
