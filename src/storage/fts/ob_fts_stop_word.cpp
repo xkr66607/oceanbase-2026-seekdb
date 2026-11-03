@@ -28,6 +28,33 @@ namespace oceanbase
 namespace storage
 {
 
+namespace
+{
+// UTF8 general_ci folds ASCII A-Z and ignores trailing spaces. Keep length
+// in the high byte so embedded NULs never alias shorter words. Longer words
+// and every non-ASCII byte use the authoritative collation-aware set.
+inline bool packed_ascii_stopword_key(const ObString &word, uint64_t &key)
+{
+  int64_t length = word.length();
+  if (nullptr == word.ptr()) return false;
+  while (length > 0 && word.ptr()[length - 1] == ' ') --length;
+  if (length > 7) return false;
+  key = static_cast<uint64_t>(length) << 56;
+  for (int64_t i = 0; i < length; ++i) {
+    unsigned char c = static_cast<unsigned char>(word.ptr()[i]);
+    if (c >= 128) return false;
+    if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    key |= static_cast<uint64_t>(c) << (8 * i);
+  }
+  return true;
+}
+
+inline uint64_t ascii_stopword_slot(const uint64_t key)
+{
+  return ((key ^ (key >> 23)) * 0x9e3779b97f4a7c15ULL) >> 57;
+}
+} // namespace
+
 ////////////////////////////////////////////////////////////////////////////////
 // class ObStopWordChecker
 ObStopWordChecker::~ObStopWordChecker()
@@ -58,6 +85,20 @@ int ObStopWordChecker::init()
     }
 
     if (OB_SUCC(ret)) {
+      MEMSET(ascii_stopwords_, 0, sizeof(ascii_stopwords_));
+      ascii_lookup_enabled_ = true;
+      for (int64_t i = 0; ascii_lookup_enabled_ && i < stopword_count; ++i) {
+        uint64_t key = 0;
+        ascii_lookup_enabled_ = packed_ascii_stopword_key(
+            ObString::make_string(ob_stop_word_list[i]), key) && key != 0;
+        if (ascii_lookup_enabled_) {
+          uint64_t slot = ascii_stopword_slot(key);
+          while (ascii_stopwords_[slot] != 0 && ascii_stopwords_[slot] != key) {
+            slot = (slot + 1) & (ASCII_LOOKUP_SIZE - 1);
+          }
+          ascii_stopwords_[slot] = key;
+        }
+      }
       inited_ = true;
     }
   }
@@ -68,6 +109,7 @@ void ObStopWordChecker::destroy()
 {
   if (inited_) {
     stopword_set_.destroy();
+    ascii_lookup_enabled_ = false;
     inited_ = false;
   }
 }
@@ -88,8 +130,18 @@ int ObStopWordChecker::check_stopword(const ObFTWord &word, bool &is_stopword)
         == common::ObCharset::charset_type_by_coll(stopword_type_.get_collation_type())) {
       // Same character set: only the collation tag differs, the bytes are identical.
       // Reuse the input buffer instead of converting and copying on every token.
-      converted = ObFTWord(src_str.length(), src_str.ptr(), stopword_type_);
-      ret = stopword_set_.exist_refactored(converted);
+      uint64_t key = 0;
+      if (ascii_lookup_enabled_ && packed_ascii_stopword_key(src_str, key)) {
+        uint64_t slot = ascii_stopword_slot(key);
+        while (ascii_stopwords_[slot] != 0 && ascii_stopwords_[slot] != key) {
+          slot = (slot + 1) & (ASCII_LOOKUP_SIZE - 1);
+        }
+        is_stopword = key != 0 && ascii_stopwords_[slot] == key;
+        return OB_SUCCESS;
+      } else {
+        converted = ObFTWord(src_str.length(), src_str.ptr(), stopword_type_);
+        ret = stopword_set_.exist_refactored(converted);
+      }
     } else {
       common::ObArenaAllocator allocator(lib::ObMemAttr("ChkStopWord"));
       common::ObString cmp_str;
@@ -264,11 +316,9 @@ int ObAddWord::groupby_word(const ObFTWord &word, const int64_t word_freq)
       entry.first = word;
       entry.second += word_freq;
     };
-    ret = word_map_.atomic_refactored(word, increment);
-    if (OB_HASH_NOT_EXIST == ret) {
-      // Preserve the existing first-occurrence count.
-      ret = word_map_.set_refactored(word, 1/*word count*/);
-    }
+    // Insert or update in one hash/probe. New keys still start at one,
+    // while the callback preserves the last equivalent key and frequency.
+    ret = word_map_.set_or_update(word, 1/*word count*/, increment);
   }
   return ret;
 }

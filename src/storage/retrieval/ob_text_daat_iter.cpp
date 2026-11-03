@@ -98,12 +98,32 @@ int ObTextDaaTIter::get_next_rows(const int64_t capacity, int64_t &count)
   if (!fast_membership_ || !iter_param_->eval_ctx_->is_vectorized() || capacity <= 0) {
     return ObSRDaaTIterImpl::get_next_rows(capacity, count);
   }
+  // Select the bounded posting-list count once per output batch. The compiler
+  // can then unroll the winner/duplicate loops and inline the binary comparator,
+  // instead of repeating dynamic dispatch for every document in the union.
+  const bool binary_ids = membership_cmp_ == compare_binary_retrieval_ids;
+  switch (dim_iters_->count()) {
+  case 1: return binary_ids ? get_membership_rows<1, true>(capacity, count)
+                            : get_membership_rows<1, false>(capacity, count);
+  case 2: return binary_ids ? get_membership_rows<2, true>(capacity, count)
+                            : get_membership_rows<2, false>(capacity, count);
+  case 3: return binary_ids ? get_membership_rows<3, true>(capacity, count)
+                            : get_membership_rows<3, false>(capacity, count);
+  case 4: return binary_ids ? get_membership_rows<4, true>(capacity, count)
+                            : get_membership_rows<4, false>(capacity, count);
+  default: return ObSRDaaTIterImpl::get_next_rows(capacity, count);
+  }
+}
+
+template <int DIMS, bool BINARY_IDS>
+int ObTextDaaTIter::get_membership_rows(const int64_t capacity, int64_t &count)
+{
   int ret = OB_SUCCESS;
   count = 0;
   const int64_t cap = MIN(capacity, iter_param_->max_batch_size_);
-  const int64_t dims = dim_iters_->count();
+  constexpr int64_t dims = DIMS;
   const ObLimitParam &limit = *iter_param_->limit_param_;
-  ObTextRetrievalDaaTTokenIter *streams[4] = {};
+  ObTextRetrievalDaaTTokenIter *streams[DIMS] = {};
   for (int i = 0; i < dims; ++i) {
     streams[i] = static_cast<ObTextRetrievalDaaTTokenIter *>(dim_iters_->at(i));
   }
@@ -111,9 +131,9 @@ int ObTextDaaTIter::get_next_rows(const int64_t capacity, int64_t &count)
     return OB_ITER_END;
   }
   while (OB_SUCC(ret) && count < cap) {
-    const ObDocIdExt *ids[4] = {};
-    int64_t available[4] = {};
-    int64_t consumed[4] = {};
+    const ObDocIdExt *ids[DIMS] = {};
+    int64_t available[DIMS] = {};
+    int64_t consumed[DIMS] = {};
     for (int i = 0; OB_SUCC(ret) && i < dims; ++i) {
       if (!membership_ended_[i]) {
         ret = streams[i]->peek_ids(ids[i], available[i]);
@@ -144,7 +164,7 @@ int ObTextDaaTIter::get_next_rows(const int64_t capacity, int64_t &count)
             const ObDatum &right = ids[winner][consumed[winner]].get_datum();
             // Keep the binary comparator visible to the optimizer instead of
             // taking an indirect call for every pair of posting IDs.
-            ret = membership_cmp_ == compare_binary_retrieval_ids
+            ret = BINARY_IDS
                 ? compare_binary_retrieval_ids(left, right, cmp, nullptr)
                 : membership_cmp_(left, right, cmp, nullptr);
             if (OB_FAIL(ret)) {

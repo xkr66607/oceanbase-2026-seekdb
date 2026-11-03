@@ -571,7 +571,8 @@ int ObCharset::strcmpsp(ObCollationType collation_type,
                         bool cmp_endspace)
 {
   int result = 0;
-  if (CS_TYPE_UTF8MB4_GENERAL_CI == collation_type && str1_len == str2_len
+  if ((CS_TYPE_UTF8MB4_GENERAL_CI == collation_type || CS_TYPE_UTF8MB4_BIN == collation_type)
+      && str1_len == str2_len
       && str1_len >= 0 && nullptr != str1 && nullptr != str2
       && (str1 == str2 || str1_len == 0 || MEMCMP(str1, str2, str1_len) == 0)) {
     // Identical bytes always have identical collation weights. The optimized

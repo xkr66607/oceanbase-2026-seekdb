@@ -73,6 +73,8 @@ protected:
   common::ObDatumCmpFuncType membership_cmp_;
   bool membership_ended_[4];
 private:
+  template <int DIMS, bool BINARY_IDS>
+  int get_membership_rows(const int64_t capacity, int64_t &count);
   DISALLOW_COPY_AND_ASSIGN(ObTextDaaTIter);
 };
 

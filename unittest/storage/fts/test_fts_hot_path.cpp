@@ -25,6 +25,8 @@
 #include "storage/fts/ik/ob_ik_arbitrator.h"
 #include "reference_ik_arbitrator.h"
 #include "query/das/ob_das_id_protocol.h"
+#include "sql/engine/sort/ob_sort_op_impl.h"
+#include "lib/charset/ob_sort_key_prefix.h"
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -446,7 +448,8 @@ TEST(FTSHotPath, UpstreamPdqsortMatchesReferenceForCollatedRowPointers)
 }
 TEST(FTSHotPath, IdenticalUtf8KeysMatchOriginalCollationForArbitraryBytes)
 {
-  const auto *charset = ObCharset::get_charset(CS_TYPE_UTF8MB4_GENERAL_CI);
+  for (auto collation : {CS_TYPE_UTF8MB4_GENERAL_CI, CS_TYPE_UTF8MB4_BIN}) {
+  const auto *charset = ObCharset::get_charset(collation);
   uint64_t state = 963;
   for (int sample = 0; sample < 16384; ++sample) {
     state = state * 6364136223846793005ULL + 1;
@@ -459,10 +462,11 @@ TEST(FTSHotPath, IdenticalUtf8KeysMatchOriginalCollationForArbitraryBytes)
       const int expected = charset->coll->strnncollsp(charset,
           reinterpret_cast<const unsigned char *>(left.data()), left.size(),
           reinterpret_cast<const unsigned char *>(right.data()), right.size(), endspace);
-      EXPECT_EQ(expected, ObCharset::strcmpsp(CS_TYPE_UTF8MB4_GENERAL_CI,
+      EXPECT_EQ(expected, ObCharset::strcmpsp(collation,
           left.data(), left.size(), right.data(), right.size(), endspace));
     }
   }
+}
 }
 TEST(FTSHotPath, CanonicalIKDefaultsMatchValidatedJsonForReusedProperties)
 {
@@ -520,6 +524,33 @@ TEST(FTSHotPath, EnglishBorrowedAndNormalizedTokensSurviveParserReset)
   EXPECT_EQ(document.data(), words.front().ptr());
 }
 
+// Guard both ends of every requested decoding allocation. This checks that
+// compact output batches obey the advertised buffer size for plain/hex/null
+// data and arbitrary row ordering, independently of the arena's spare capacity.
+class GuardedDecodeAllocator final : public ObIAllocator
+{
+public:
+  ~GuardedDecodeAllocator() override { for (auto &entry : entries_) std::free(entry.first); }
+  void *alloc(const int64_t size) override {
+    if (size <= 0) return nullptr;
+    auto *raw = static_cast<unsigned char *>(std::malloc(size + 64));
+    if (raw == nullptr) return nullptr;
+    std::memset(raw, 0xa5, size + 64);
+    entries_.push_back({raw, size});
+    return raw + 32;
+  }
+  void *alloc(const int64_t size, const ObMemAttr &) override { return alloc(size); }
+  void free(void *) override {} // Arena lifetime: release all storage together.
+  bool intact() const {
+    for (const auto &entry : entries_) for (int i = 0; i < 32; ++i) {
+      if (entry.first[i] != 0xa5 || entry.first[32 + entry.second + i] != 0xa5) return false;
+    }
+    return true;
+  }
+private:
+  std::vector<std::pair<unsigned char *, int64_t>> entries_;
+};
+
 TEST(FTSHotPath, BatchedStringDiffTemplatesMatchScalarDecoder)
 {
   using namespace blocksstable;
@@ -568,7 +599,7 @@ TEST(FTSHotPath, BatchedStringDiffTemplatesMatchScalarDecoder)
                 static_cast<int64_t>(i % 5 == 0 ? STORED_NULL : STORED_NOT_EXT)));
           }
         }
-        ObArenaAllocator allocator("FTSDecodeTest");
+        GuardedDecodeAllocator allocator;
         ObObjMeta meta;
         meta.set_varchar();
         meta.set_collation_type(CS_TYPE_BINARY);
@@ -588,6 +619,7 @@ TEST(FTSHotPath, BatchedStringDiffTemplatesMatchScalarDecoder)
           ASSERT_EQ(expected.is_null(), actual[i].is_null());
           if (!expected.is_null()) EXPECT_EQ(expected.get_string(), actual[i].get_string());
         }
+        EXPECT_TRUE(allocator.intact()) << "Decoder wrote outside its requested allocation";
       }
     }
   }
@@ -861,6 +893,223 @@ TEST(FTSHotPath, InlinedDocumentIdCopiesRetainIndependentStorageAndMetadata)
     EXPECT_EQ(first.get_datum().is_min(), second.get_datum().is_min());
     EXPECT_EQ(first.get_datum().is_max(), second.get_datum().is_max());
     if (kind == 1) EXPECT_EQ(-123456789, second.get_datum().get_int());
+  }
+}
+
+
+TEST(FTSHotPath, SortMetadataViewsPreserveCollationDirectionRangesAndErrors)
+{
+  using namespace sql;
+  struct Row {
+    alignas(8) char storage[sizeof(ObChunkDatumStore::StoredRow) + 2 * sizeof(ObDatum)];
+    int64_t integer;
+    std::string text;
+    ObChunkDatumStore::StoredRow *get() { return reinterpret_cast<ObChunkDatumStore::StoredRow *>(storage); }
+    void init(const std::string &value, int64_t n, bool null) {
+      text = value; integer = n;
+      auto *row = new (storage) ObChunkDatumStore::StoredRow;
+      row->cnt_ = 2; row->row_size_ = sizeof(storage);
+      auto *cells = row->cells(); new (cells) ObDatum; new (cells + 1) ObDatum;
+      if (null) cells[0].set_null(); else cells[0].set_string(text.data(), text.size());
+      cells[1] = ObDatum(reinterpret_cast<const char *>(&integer), sizeof(integer), false);
+    }
+  };
+  const std::vector<std::string> terms = {"", "a", "A", "alpha", "alpha ", "数据库", "😀", std::string("a\0b",3)};
+  for (auto collation : {CS_TYPE_UTF8MB4_GENERAL_CI, CS_TYPE_UTF8MB4_BIN, CS_TYPE_BINARY}) {
+    for (int sample = 0; sample < 512; ++sample) {
+      Row left, right;
+      left.init(terms[sample % terms.size()], sample % 7, sample % 13 == 0);
+      right.init(terms[(sample / 7) % terms.size()], sample % 11, sample % 17 == 0);
+      ObSEArray<ObSortFieldCollation, 2> fields;
+      ObSEArray<ObSortCmpFunc, 2> funcs;
+      for (int key = 0; key < 2; ++key) {
+        const int index = sample % 2 == 0 ? key : 1 - key;
+        const bool ascending = (sample & (4 << key)) == 0;
+        const bool null_first = sample % 3 == 0;
+        ASSERT_EQ(OB_SUCCESS, fields.push_back(ObSortFieldCollation(index, index == 0 ? collation : CS_TYPE_BINARY,
+            ascending, null_first ? NULL_FIRST : NULL_LAST)));
+        ObSortCmpFunc fn;
+        auto *basic = ObDatumFuncs::get_basic_func(index == 0 ? ObVarcharType : ObIntType,
+            index == 0 ? collation : CS_TYPE_BINARY);
+        fn.cmp_func_ = null_first ? basic->null_first_cmp_ : basic->null_last_cmp_;
+        ASSERT_EQ(OB_SUCCESS, funcs.push_back(fn));
+      }
+      ObSortOpImpl::Compare actual;
+      actual.sort_collations_ = &fields; actual.sort_cmp_funs_ = &funcs;
+      actual.enable_encode_sortkey_ = false;
+      const int start = sample % 5 == 0 ? 1 : 0;
+      actual.set_cmp_range(start, 2);
+      auto reference = [&]() {
+        for (int key = start; key < 2; ++key) {
+          const auto &field = fields.at(key); int cmp = 0;
+          EXPECT_EQ(OB_SUCCESS, funcs.at(key).cmp_func_(left.get()->cells()[field.field_idx_],
+              right.get()->cells()[field.field_idx_], cmp, nullptr));
+          if (cmp != 0) return field.is_ascending_ ? cmp < 0 : cmp > 0;
+        }
+        return false;
+      };
+      EXPECT_EQ(reference(), actual(left.get(), right.get())); EXPECT_EQ(OB_SUCCESS, actual.ret_);
+      // Views must reflect metadata changes made between comparisons.
+      fields.at(start).is_ascending_ = !fields.at(start).is_ascending_;
+      EXPECT_EQ(reference(), actual(left.get(), right.get()));
+      funcs.at(start).cmp_func_ = [](const ObDatum &, const ObDatum &, int &, const ObDatumAccessContext *) {
+        return OB_ERR_UNEXPECTED;
+      };
+      actual(left.get(), right.get()); EXPECT_EQ(OB_ERR_UNEXPECTED, actual.ret_);
+    }
+  }
+}
+
+
+TEST(FTSHotPath, SingleProbeGroupingMatchesLegacyFrequencyKeysAndIterationOrder)
+{
+  const std::vector<std::string> inputs = {"alpha", "ALPHA", "é", "e", "😀🎉", "𠀀𠀁", "数据", "数据库", "alpha ", "alpha  ", "beta", std::string("a\0b",3)};
+  for (auto collation : {CS_TYPE_UTF8MB4_GENERAL_CI, CS_TYPE_UTF8MB4_BIN, CS_TYPE_BINARY}) {
+    ObArenaAllocator allocator("FTSProbeTest");
+    ObFTWordMap actual, expected;
+    ASSERT_EQ(OB_SUCCESS, actual.create(2,"FTSProbeTest"));
+    ASSERT_EQ(OB_SUCCESS, expected.create(2,"FTSProbeTest"));
+    ObObjMeta meta; meta.set_varchar(); meta.set_collation_type(collation);
+    ObFTParserProperty properties; ObAddWordFlag flags; flags.set_groupby_word();
+    ObAddWord add(properties,meta,flags,allocator,actual);
+    for (int i = 0; i < 768; ++i) {
+      const auto &text = inputs[(i * 37 + i / 13) % inputs.size()];
+      const int64_t frequency = 2 + i % 7;
+      ObFTWord word(text.size(),text.data(),meta);
+      auto increment = [&](hash::HashMapPair<ObFTWord,int64_t> &entry) {
+        entry.first = word; entry.second += frequency;
+      };
+      int ret = expected.atomic_refactored(word,increment);
+      if (ret == OB_HASH_NOT_EXIST) ret = expected.set_refactored(word,1);
+      ASSERT_EQ(ret,add.process_word(text.data(),text.size(),2,frequency));
+      ASSERT_EQ(expected.size(),actual.size());
+      auto a=actual.begin(),e=expected.begin();
+      for (; e != expected.end(); ++e,++a) {
+        ASSERT_NE(actual.end(),a);
+        EXPECT_EQ(e->first.get_word().get_string(),a->first.get_word().get_string());
+        EXPECT_EQ(e->second,a->second);
+      }
+      EXPECT_EQ(actual.end(),a);
+    }
+  }
+}
+
+TEST(FTSHotPath, AbbreviatedSortPrefixesPreserveAuthoritativeStringOrder)
+{
+  const std::vector<std::string> anchors = {"", " ", "a", "a ", std::string("a\0", 2),
+      "a中文", "é", "AbCd", "abcd ", "😀", "数据库", "long common prefix a"};
+  const auto *utf8 = ObCharset::get_charset(CS_TYPE_UTF8MB4_GENERAL_CI);
+  for (ObCollationType collation : {CS_TYPE_BINARY, CS_TYPE_UTF8MB4_BIN, CS_TYPE_UTF8MB4_GENERAL_CI}) {
+    const auto *cs = ObCharset::get_charset(collation);
+    bool failed = false;
+    auto check = [&](const std::string &left, const std::string &right) {
+      if (failed) return;
+      uint64_t a = 0, b = 0;
+      if (make_sort_key_prefix(ObString(left.size(), left.data()), collation, a)
+          && make_sort_key_prefix(ObString(right.size(), right.data()), collation, b) && a != b) {
+        for (bool endspace : {false, true}) {
+          const int expected = cs->coll->strnncollsp(cs,
+              reinterpret_cast<const unsigned char *>(left.data()), left.size(),
+              reinterpret_cast<const unsigned char *>(right.data()), right.size(), endspace);
+          EXPECT_EQ((expected > 0) - (expected < 0), (a > b) - (a < b))
+              << "collation=" << collation << " left_len=" << left.size() << " right_len=" << right.size();
+          failed = failed || ((expected > 0) - (expected < 0) != (a > b) - (a < b));
+        }
+      }
+    };
+    for (uint32_t cp = 0; !failed && cp < 65536; ++cp) {
+      unsigned char bytes[8] = {};
+      const int length = utf8->cset->wc_mb(utf8, cp, bytes, bytes + sizeof(bytes));
+      if (length > 0) {
+        const std::string word(reinterpret_cast<char *>(bytes), length);
+        for (const auto &anchor : anchors) {
+          check(anchor, word);
+          check(anchor, anchor + word);
+          check(anchor + word, anchor);
+        }
+      }
+    }
+    uint64_t state = 749;
+    for (int sample = 0; !failed && sample < 16384; ++sample) {
+      std::string left(sample % 29, '\0'), right((sample / 29) % 29, '\0');
+      for (char &c : left) { state = state * 6364136223846793005ULL + 1; c = state >> 56; }
+      for (char &c : right) { state = state * 6364136223846793005ULL + 1; c = state >> 56; }
+      check(left, right);
+    }
+  }
+  uint64_t key = 0;
+  EXPECT_FALSE(make_sort_key_prefix(ObString::make_string("abc"), CS_TYPE_UTF8MB4_UNICODE_CI, key));
+}
+
+TEST(FTSHotPath, PackedAsciiStopwordLookupMatchesCollationSet)
+{
+  ObStopWordChecker checker;
+  ASSERT_EQ(OB_SUCCESS,checker.init());
+  hash::ObHashSet<ObFTWord,hash::NoPthreadDefendMode> oracle;
+  ASSERT_EQ(OB_SUCCESS,oracle.create(37,"StopwordOracle","StopwordOracle"));
+  ObObjMeta meta;meta.set_varchar();meta.set_collation_type(CS_TYPE_UTF8MB4_GENERAL_CI);
+  for (const auto &word : ob_stop_word_list) {
+    ASSERT_EQ(OB_SUCCESS,oracle.set_refactored(ObFTWord(std::strlen(word),word,meta)));
+  }
+  auto check=[&](const std::string &word) {
+    if (word.empty()) return;
+    const int expected=oracle.exist_refactored(ObFTWord(word.size(),word.data(),meta));
+    ASSERT_TRUE(expected==OB_HASH_EXIST || expected==OB_HASH_NOT_EXIST);
+    for (auto collation : {CS_TYPE_UTF8MB4_GENERAL_CI,CS_TYPE_UTF8MB4_BIN}) {
+      ObObjMeta input_meta;input_meta.set_varchar();input_meta.set_collation_type(collation);
+      bool actual=false;
+      ASSERT_EQ(OB_SUCCESS,checker.check_stopword(ObFTWord(word.size(),word.data(),input_meta),actual));
+      EXPECT_EQ(expected==OB_HASH_EXIST,actual) << "length=" << word.size();
+    }
+  };
+  for (const auto &word : ob_stop_word_list) {
+    std::string original(word),upper(word);
+    for (char &c : upper) if (c>='a' && c<='z') c+='A'-'a';
+    for (int spaces=0;spaces<12;++spaces) {
+      check(original+std::string(spaces,' '));check(upper+std::string(spaces,' '));
+      check(" "+original+std::string(spaces,' '));
+      check(original+std::string(1,'\0'));check(std::string(1,'\0')+original);
+    }
+  }
+  for (int a=0;a<128;++a) {
+    check(std::string(1,static_cast<char>(a)));
+    for (int b=0;b<128;++b) check(std::string{static_cast<char>(a),static_cast<char>(b)});
+  }
+  const auto *utf8=ObCharset::get_charset(CS_TYPE_UTF8MB4_GENERAL_CI);
+  for (uint32_t cp=0;cp<65536;++cp) {
+    unsigned char bytes[8]={};const int length=utf8->cset->wc_mb(utf8,cp,bytes,bytes+sizeof(bytes));
+    if (length>0) {
+      const std::string word(reinterpret_cast<char *>(bytes),length);
+      check(word);check(word+"n");check("th"+word);
+    }
+  }
+  for (const auto &word : {"alpha","OceanBase","database","中文","😀","Thé","én","wíth"}) check(word);
+  checker.destroy();
+  ASSERT_EQ(OB_SUCCESS,checker.init());check("THE   ");check("oceanbase");
+}
+
+TEST(FTSHotPath, IdenticalWordShortcutMatchesRegisteredComparator)
+{
+  const std::vector<std::string> words={"","a","A","abc","abc ","é","e","数据库","😀",std::string("a\0b",3),std::string("\xC0\xAF",2)};
+  for (auto collation : {CS_TYPE_UTF8MB4_GENERAL_CI,CS_TYPE_UTF8MB4_BIN,CS_TYPE_BINARY,CS_TYPE_UTF8MB4_UNICODE_CI}) {
+    ObObjMeta meta;meta.set_varchar();meta.set_collation_type(collation);
+    const auto comparator=get_datum_cmp_func(meta,meta);ASSERT_NE(nullptr,comparator);
+    for (const auto &left : words) for (const auto &right : words) {
+      const std::string independent=right;
+      const ObFTWord a(left.size(),left.data(),meta),b(independent.size(),independent.data(),meta);
+      int expected=0;ASSERT_EQ(OB_SUCCESS,comparator(a.get_word(),b.get_word(),expected,nullptr));
+      EXPECT_EQ(expected==0,a==b);
+    }
+    const auto *utf8=ObCharset::get_charset(CS_TYPE_UTF8MB4_GENERAL_CI);
+    for (uint32_t cp=0;cp<65536;++cp) {
+      unsigned char bytes[8]={};const int length=utf8->cset->wc_mb(utf8,cp,bytes,bytes+sizeof(bytes));
+      if (length>0) {
+        const std::string left(reinterpret_cast<char *>(bytes),length),right=left;
+        const ObFTWord a(left.size(),left.data(),meta),b(right.size(),right.data(),meta);
+        int expected=0;ASSERT_EQ(OB_SUCCESS,comparator(a.get_word(),b.get_word(),expected,nullptr));
+        EXPECT_EQ(expected==0,a==b);
+      }
+    }
   }
 }
 

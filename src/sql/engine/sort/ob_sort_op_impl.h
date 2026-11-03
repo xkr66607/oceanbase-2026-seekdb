@@ -683,6 +683,7 @@ protected:
            && rows_->count() > datum_store_.get_row_cnt();
   }
   int sort_inmem_data();
+  bool try_abbreviated_sort(ObChunkDatumStore::StoredRow **rows, const int64_t count);
   int do_dump();
   int inner_dump_part_topn_heap();
 

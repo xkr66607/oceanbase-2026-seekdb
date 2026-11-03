@@ -160,12 +160,17 @@ int ObStringDiffDecoder::batch_decode(
     // Fill string data
     const uint16_t string_size = header_->string_size_;
     const static uint16_t min_buf_size = 128;
-    const int64_t buf_size = std::max(string_size, min_buf_size);
+    // Binary 16-byte values need exactly sixteen output bytes. Keeping them
+    // contiguous avoids an eightfold cache/allocator footprint for posting IDs;
+    // the run and hex writers below still reconstruct every byte unchanged.
+    const bool compact_binary = string_size == 16
+        && ctx.obj_meta_.get_collation_type() == CS_TYPE_BINARY;
+    const int64_t buf_size = compact_binary ? string_size : std::max(string_size, min_buf_size);
     char *buf = nullptr;
     if (OB_FAIL(ret)) {
     } else if (OB_ISNULL(buf = static_cast<char *>(ctx.allocator_->alloc(buf_size * row_cap)))) {
       ret = OB_ALLOCATE_MEMORY_FAILED;
-    } else if (string_size == 16 && ctx.obj_meta_.get_collation_type() == CS_TYPE_BINARY) {
+    } else if (compact_binary) {
       // Binary 16-byte IDs share many bytes; expand the common runs once.
       char shared[16] = {};
       header_->copy_string(ObStringDiffHeader::LeftToRight(), std::logical_not<uint8_t>(),

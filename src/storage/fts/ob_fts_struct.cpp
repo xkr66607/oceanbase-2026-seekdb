@@ -40,6 +40,21 @@ int ObFTWord::hash(uint64_t &hash_val) const
 }
 bool ObFTWord::operator==(const ObFTWord &other) const
 {
+  const ObCollationType collation = meta_.get_collation_type();
+  if (meta_.get_type() == common::ObVarcharType && other.meta_.get_type() == common::ObVarcharType
+      && !meta_.has_lob_header() && !other.meta_.has_lob_header()
+      && collation == other.meta_.get_collation_type()
+      && (collation == common::CS_TYPE_UTF8MB4_GENERAL_CI
+          || collation == common::CS_TYPE_UTF8MB4_BIN || collation == common::CS_TYPE_BINARY)
+      && !word_.is_null() && !other.word_.is_null() && !word_.is_ext() && !other.word_.is_ext()
+      && !word_.is_outrow() && !other.word_.is_outrow()
+      && word_.len_ == other.word_.len_ && word_.ptr_ != nullptr && other.word_.ptr_ != nullptr
+      && (word_.ptr_ == other.word_.ptr_ || word_.len_ == 0
+          || MEMCMP(word_.ptr_, other.word_.ptr_, word_.len_) == 0)) {
+    // A successful same-byte lookup needs no comparator-table dispatch. Every
+    // nonidentical, special or differently typed key retains the full path.
+    return true;
+  }
   bool is_equal = false;
   int ret = OB_SUCCESS;
   int cmp_ret = 0;

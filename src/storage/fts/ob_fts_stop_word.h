@@ -88,6 +88,12 @@ private:
   StopWordSet stopword_set_;
   ObObjMeta stopword_type_;
 
+  // Exact packed ASCII keys for the immutable built-in set. Non-ASCII words
+  // retain the charset-aware set lookup (including accent equivalence).
+  static const int64_t ASCII_LOOKUP_SIZE = 128;
+  uint64_t ascii_stopwords_[ASCII_LOOKUP_SIZE] = {};
+  bool ascii_lookup_enabled_ = false;
+
   bool inited_ = false;
 
   static_assert(sizeof(ob_stop_word_list) / sizeof(ob_stop_word_list[0]) <= DEFAULT_STOPWORD_BUCKET_NUM,
