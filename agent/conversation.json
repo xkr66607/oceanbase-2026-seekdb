@@ -1,0 +1,196 @@
+{
+  "material": {
+    "state": "submission-ready",
+    "scope": "OceanBase 加赛一 MiniVectorDB — Agent Prompt 学习材料",
+    "rules_source": "OceanBase 官方赛题一《完成一个轻量向量数据库》第 2.2、3.2、3.4、4.4 节。https://oceanbase.yuque.com/org-wiki-obtech-vh7w9r/hc3pio/lg8enxlmwg69unt6",
+    "official_path_assumption": "agent/conversation.json（赛题第 4.4 节默认路径）",
+    "participants_note": "participants 中的 alias 是团队角色标识，不对应具体自然人，也不含账号或联系方式",
+    "missing": [
+      "完整正式评测驱动、通信细节及正式评测结果。",
+      "工具复测后的学生反馈、方案修正或迁移结果未记录。"
+    ],
+    "redactions": [],
+    "notes": "r001–r006 保留交接原文。r007–r008 是合并后由 Codex 本地工具执行的复测，按工具结果收录。相同的过滤 TopK 问题归入 u001，r006 保留作上下文。现有三条独立学生证据按规划或技术判断记录，工具日志不计作学生执行或复盘。"
+  },
+  "participants": [
+    {
+      "id": "p_agent",
+      "role": "agent",
+      "alias": "DeepSeek v4.1-flash"
+    },
+    {
+      "id": "p_lead",
+      "role": "human",
+      "alias": "专项负责人"
+    },
+    {
+      "id": "p_tool",
+      "role": "tool",
+      "alias": "本地校验与导出工具"
+    },
+    {
+      "id": "p_codex_tool",
+      "role": "tool",
+      "alias": "Codex 本地验证工具"
+    }
+  ],
+  "source_versions": [
+    {
+      "id": "c7",
+      "branch": "2026-competition-round2",
+      "upstream_base_commit": "c842a368c3394748d0499386c18f6b465242e141",
+      "dirty": true,
+      "manifest_sha256": "b14397e46c831583d808117cb0416ab948bd68308444ad2706f8af8747f5bd27",
+      "windows_binary_sha256": "041899ecbe97b6c136b856e5099472a389ccf6b1d667731452ce973d6a6433b1",
+      "note": "c7 冻结源码清单标识。本地二进制由该版本构建，官方基线提交仅用于说明源码起点。"
+    }
+  ],
+  "records": [
+    {
+      "id": "r001",
+      "author_id": "p_lead",
+      "role": "human",
+      "time": "2026-11-09T14:11:27+08:00",
+      "status": "planned",
+      "content": "这个我没有决策，由你拟定，符合大赛题目要求即可",
+      "note": "委托 agent 拟定的原话。它记录了真实交互，但不构成对技术结论的独立判断，不作为学习证据计分。"
+    },
+    {
+      "id": "r002",
+      "author_id": "p_agent",
+      "role": "agent",
+      "time": "2026-11-09T14:15:00+08:00",
+      "status": "planned",
+      "content": "【agent 草稿，未执行、未经负责人认领】过滤 TopK 用例 F1：过滤 grp='B' 后候选为 id=2（距离 5）、id=3（距离 10）、id=4（距离 5）；K=1 时最小距离为 5，id=2 与 id=4 并列，按主键升序应取 id=2。若实现先在全表取 TopK 再过滤，全表第一名是 id=1（距离 0），过滤后得到空集，因此该算例能区分两种实现。变体：把 id=4 的插入顺序提前到 id=2 之前、K=2，期望顺序仍为 id=2、id=4，用于暴露并列未按主键兜底的实现。",
+      "note": "agent 生成的分析，按规则不证明学生理解；不得改写为负责人原话。"
+    },
+    {
+      "id": "r003",
+      "author_id": "p_lead",
+      "role": "human",
+      "time": "2026-11-09T14:56:00+08:00",
+      "status": "statement",
+      "content": "第一眼觉得应该是id=1，距离是0，查了结果后才晓得一开始只去注意到离查询点最近，没看条件。要证明某个实现是先在全表取 K 再过滤，是我我会改数据分组，id=1的全去A组，让B组的过滤掉，这样先取后筛和先筛后取指向的就不是同一行。只改k没用，k变化还是有可能给出同一种结果，让两条路径的目标行不同，才会有两种结果。"
+    },
+    {
+      "id": "r004",
+      "author_id": "p_lead",
+      "role": "human",
+      "time": "2026-11-09T14:56:00+08:00",
+      "status": "statement",
+      "content": "这个人的做法刚好是反的，开方的性质单调，结果里面输出的是距离，是这个列，25和5是两个值，开方影响的是输出，只是关心排序，那么值旧不重要，总之最后要么先把域值平方，要么先开方再比。"
+    },
+    {
+      "id": "r005",
+      "author_id": "p_lead",
+      "role": "human",
+      "time": "2026-11-09T14:56:00+08:00",
+      "status": "statement",
+      "content": "我认为再排序比较时就把主键带着吧，形成一个（距离，主键）的比较键值对，如果距离相同时，先后就看谁先被扫到，取TopK时，第n和第n-1并列，进堆的不一定是我所想要的，比较器还是要多写一层，比较类型正确即可，别让字符串比较，最后10还排在了2前面"
+    },
+    {
+      "id": "r006",
+      "author_id": "p_lead",
+      "role": "human",
+      "time": "2026-11-09T15:01:14+08:00",
+      "status": "statement",
+      "content": "不过滤的集合去取TopK根本就是错的，回溯性和查找不方便，查找TopK的命中概率全看运气"
+    },
+    {
+      "time": "2026-11-09T16:58:00+08:00",
+      "command": "minivectordb.exe --data-dir <isolated-data-dir> --mode exact",
+      "stdin": "CREATE TABLE docs (id BIGINT PRIMARY KEY, grp VARCHAR(8), e VECTOR(2));\nINSERT INTO docs VALUES (4,'B',[0,5]),(3,'B',[6,8]),(1,'A',[0,0]),(2,'B',[3,4]);\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs ORDER BY distance LIMIT 1;\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs WHERE grp='B' ORDER BY distance LIMIT 1;\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs WHERE grp='B' ORDER BY distance LIMIT 2;\n",
+      "stdout": "READY\nOK\t0\nOK\t4\nRESULT\tid\tdistance\nROW\t1\t0\nEND\t1\nRESULT\tid\tdistance\nROW\t2\t5\nEND\t1\nRESULT\tid\tdistance\nROW\t2\t5\nROW\t4\t5\nEND\t2\n",
+      "stderr": "",
+      "exit_code": 0,
+      "id": "r007",
+      "author_id": "p_codex_tool",
+      "executor": "p_codex_tool",
+      "role": "tool",
+      "status": "executed_pass",
+      "source_version_id": "c7",
+      "content": "按 r003 提到的分组思路构造输入并真实运行。全表最近行为 id=1，分组过滤后 K=1 返回 id=2，K=2 时两个同距行按主键顺序返回 id=2、id=4。输出中的距离为 5，与二维欧氏距离相符。",
+      "note": "由 Codex 本地工具执行。stdout 是本地程序原始输出，临时数据目录路径已替换为占位。学生发言和工具执行分别记录。"
+    },
+    {
+      "time": "2026-11-09T16:58:00+08:00",
+      "command": "minivectordb.exe --data-dir <isolated-data-dir> --mode exact",
+      "stdin": "CREATE TABLE t (id BIGINT PRIMARY KEY, e VECTOR(8));\nINSERT INTO t VALUES\n  (1,[1,0,3.725290298461914e-09,0,0,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]),\n  (2,[1,0,0,0,3.725290298461914e-09,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]);\nCREATE VECTOR INDEX ix ON t(e);\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nBEGIN;\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nROLLBACK;",
+      "stdout": "READY\nOK\t0\nOK\t2\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1\nOK\t0\n",
+      "stderr": "",
+      "exit_code": 0,
+      "id": "r008",
+      "author_id": "p_codex_tool",
+      "executor": "p_codex_tool",
+      "role": "tool",
+      "status": "executed_pass",
+      "source_version_id": "c7",
+      "content": "用同一组近并列输入比较历史 c4 与冻结 c7。c4 在索引路径返回 id=2，在事务扫描路径返回 id=1。c7 两条路径都返回 id=1。此复测记录对应 r005 所讨论的 TopK 截断边界。",
+      "note": "由 Codex 本地工具执行。stdout 是本地程序原始输出，临时数据目录路径已替换为占位。学生发言和工具执行分别记录。",
+      "historical_comparison": {
+        "command": "minivectordb.exe --data-dir <isolated-data-dir> --mode exact",
+        "stdin": "CREATE TABLE t (id BIGINT PRIMARY KEY, e VECTOR(8));\nINSERT INTO t VALUES\n  (1,[1,0,3.725290298461914e-09,0,0,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]),\n  (2,[1,0,0,0,3.725290298461914e-09,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]);\nCREATE VECTOR INDEX ix ON t(e);\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nBEGIN;\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nROLLBACK;",
+        "stdout": "READY\nOK\t0\nOK\t2\nOK\t0\nRESULT\tid\td\nROW\t2\t1\nEND\t1\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1\nOK\t0\n",
+        "stderr": "",
+        "exit_code": 0,
+        "exe_sha256": "b1d09c48922607d341c4d3c0e516a835b03a94a21f6ea631acdf145cceb2e298",
+        "version": "c4",
+        "expected_to_expose_regression": true
+      }
+    }
+  ],
+  "units": [
+    {
+      "id": "u001",
+      "chain": "过滤 TopK 反例：第一眼误判为最近行，改分组构造两条路径分叉",
+      "primary_dimension": "独立验证与质疑",
+      "record_ids": [
+        "r003",
+        "r006"
+      ],
+      "tier_local": 0.5,
+      "evidence": {
+        "student_evidence": {
+          "pointer": "/records/2/content",
+          "quote": "要证明某个实现是先在全表取 K 再过滤，是我我会改数据分组"
+        }
+      }
+    },
+    {
+      "id": "u002",
+      "chain": "L2 开方：序与值分离，阈值比较必须处理",
+      "primary_dimension": "技术理解与迁移",
+      "record_ids": [
+        "r004"
+      ],
+      "tier_local": 0.5,
+      "evidence": {
+        "student_evidence": {
+          "pointer": "/records/3/content",
+          "quote": "这个人的做法刚好是反的，开方的性质单调"
+        }
+      }
+    },
+    {
+      "id": "u003",
+      "chain": "并列兜底：比较键带主键，避免 K 边界抖动",
+      "primary_dimension": "取舍与反思",
+      "record_ids": [
+        "r005"
+      ],
+      "tier_local": 0.5,
+      "evidence": {
+        "student_evidence": {
+          "pointer": "/records/4/content",
+          "quote": "我认为再排序比较时就把主键带着吧"
+        }
+      }
+    }
+  ],
+  "limitations": [
+    "官方首批公开用例可用于本地核对 SQL 与预期结果。完整正式驱动、通信细节、隐藏用例和性能基线未用于本次本地复测。",
+    "r003–r006 为队友提供的负责人口述原文，保留原有口语和笔误。r002 是当时的 Agent 草稿。",
+    "r007–r008 是工具独立复测。现有材料未记录学生参与这两次复测后的判断，因此三个独立实例仍标为 0.5 档。",
+    "历史 c4 对照通过实际二进制摘要定位。c7 通过冻结清单和二进制摘要定位。"
+  ]
+}

@@ -1,0 +1,74 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace mvd {
+
+class SqlError : public std::runtime_error {
+public:
+    SqlError(std::string code, std::string message)
+        : std::runtime_error(std::move(message)), code(std::move(code)) {}
+    std::string code;
+};
+
+enum class Kind : std::uint8_t { Bigint = 1, Varchar, Vector };
+using Vector = std::vector<float>;
+using Value = std::variant<std::int64_t, std::string, Vector, double>;
+using Row = std::vector<Value>;
+
+struct Column {
+    std::string name;
+    Kind kind;
+    std::uint32_t size = 0;
+};
+
+struct Schema {
+    std::string name;
+    std::vector<Column> columns;
+    std::size_t primary = 0;
+    std::string vector_index;
+
+    std::size_t column(const std::string& name) const;
+};
+
+using Predicate = std::function<bool(const Row&)>;
+using Visitor = std::function<bool(Row&&)>;
+
+class Database {
+public:
+    explicit Database(const std::filesystem::path& directory);
+    ~Database();
+    Database(const Database&) = delete;
+    Database& operator=(const Database&) = delete;
+
+    const Schema& schema(const std::string& name) const;
+    void create(Schema schema);
+    void create_index(const std::string& table, const std::string& index, std::size_t column);
+    std::uint64_t insert(const std::string& table, std::vector<Row> rows);
+    std::uint64_t update(const std::string& table, const Predicate& predicate,
+                         const std::map<std::size_t, Value>& assignments);
+    std::uint64_t erase(const std::string& table, const Predicate& predicate);
+    void scan(const Schema& schema, const Visitor& visit);
+    bool scan_vector_index(const Schema& schema, std::size_t column, const Vector& query,
+                           std::size_t limit, bool approximate, bool filtered,
+                           const Predicate& filter, const Visitor& visit);
+    void begin();
+    void commit();
+    void rollback();
+    void close();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace mvd
