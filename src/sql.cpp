@@ -163,6 +163,19 @@ std::int64_t integer(std::string_view raw) {
 }
 
 float coordinate(const std::string& raw) {
+    // Ordinary decimal literals take the locale-independent from_chars path.
+    // Anything it does not consume exactly, or any non-finite result, falls
+    // back to the original strtof validation so the accepted language is
+    // unchanged.
+    const char* first = raw.data();
+    const char* last = first + raw.size();
+    if (first != last && (*first == '-' || (*first >= '0' && *first <= '9'))) {
+        float parsed = 0.0F;
+        const auto result = std::from_chars(first, last, parsed);
+        if (result.ec == std::errc{} && result.ptr == last && std::isfinite(parsed))
+            return parsed;
+    }
+
     char* end = nullptr;
     const float value = std::strtof(raw.c_str(), &end);
     if (end != raw.c_str() + raw.size() || !std::isfinite(value))

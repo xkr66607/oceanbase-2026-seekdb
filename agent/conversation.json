@@ -6,11 +6,12 @@
     "official_path_assumption": "agent/conversation.json（赛题第 4.4 节默认路径）",
     "participants_note": "participants 中的 alias 是团队角色标识，不对应具体自然人，也不含账号或联系方式",
     "missing": [
-      "完整正式评测驱动、通信细节及正式评测结果。",
-      "工具复测后的学生反馈、方案修正或迁移结果未记录。"
+      "R7 已通过正式功能准入；包含 R9 优化与新版 Prompt 的提交尚未正式提测。平台未提供 R7 性能和 Prompt 的详细评测日志。",
+      "未找到负责人独立写下的 R8 实验前预测、取舍理由及聚类结论原文。相关分析按 Agent 来源收录，不作为新增独立学生证据。",
+      "聚类已有 200 查询的旧试验及 1,000 查询的等条件复测，均只覆盖约 12.5% 行选择率；UPDATE 后只验证正确性，未测性能。"
     ],
     "redactions": [],
-    "notes": "r001–r006 保留交接原文。r007–r008 是合并后由 Codex 本地工具执行的复测，按工具结果收录。相同的过滤 TopK 问题归入 u001，r006 保留作上下文。现有三条独立学生证据按规划或技术判断记录，工具日志不计作学生执行或复盘。"
+    "notes": "r001–r008 保留既有交接和工具记录。r009–r016 记录 R8 的计划、实测与 Codex 分析。r017/r019 是负责人推动核查与修复的原话，r018/r020 记录复现、修复与复测，r021 记录最终取舍的执行结果。R8 补充保留为过程材料。自评仍只有 u001–u003 三个既有学生实例。 r022 记录 DSH 的等条件复测，r023 为 Codex 复核。 r024/r025 记录 DSH 的 R9 测量和验证，r026 为 Codex 复核。"
   },
   "participants": [
     {
@@ -32,6 +33,11 @@
       "id": "p_codex_tool",
       "role": "tool",
       "alias": "Codex 本地验证工具"
+    },
+    {
+      "id": "p_codex_agent",
+      "role": "agent",
+      "alias": "Codex"
     }
   ],
   "source_versions": [
@@ -43,6 +49,24 @@
       "manifest_sha256": "b14397e46c831583d808117cb0416ab948bd68308444ad2706f8af8747f5bd27",
       "windows_binary_sha256": "041899ecbe97b6c136b856e5099472a389ccf6b1d667731452ce973d6a6433b1",
       "note": "c7 冻结源码清单标识。本地二进制由该版本构建，官方基线提交仅用于说明源码起点。"
+    },
+    {
+      "id": "c8",
+      "branch": "2026-competition-round2",
+      "commit": "229d9ff2580c8c8b2230f428391e4d5691bb5698",
+      "dirty": false,
+      "image_id": "sha256:7beb54b876bc534d877d9a30b4347eef841ef8684f5bd0d49536c9ab620696ae",
+      "linux_binary_sha256": "f99af144556fe7f6ed04f21d27d03b3719c73e0ed52f24b7064a82059e008778",
+      "note": "R8 最终保留 R7 性能实现；R8 候选仅存于 .worktrees/r8，未合入；conversation.json 待随最终提交一起提交。"
+    },
+    {
+      "id": "c9",
+      "branch": "2026-competition-round2",
+      "base_commit": "229d9ff2580c8c8b2230f428391e4d5691bb5698",
+      "tested_patch_sha256": "4db746c41ced732f39fc19d2114d15423448204cfb97543b9e0768ccc6d4e0ba",
+      "image_id": "sha256:a11d9f60f75f82c200ae097b4e35ce7de33a0450636327f6ded3277501e9de92",
+      "linux_binary_sha256": "8c1611851cab243a6233469d3ea5ee50fa76d55cd331f078269ac440133f3629",
+      "note": "R9 实测镜像对应 R7 加单一 coordinate() 补丁；R8 候选未合入。"
     }
   ],
   "records": [
@@ -137,6 +161,168 @@
         "version": "c4",
         "expected_to_expose_regression": true
       }
+    },
+    {
+      "id": "r009",
+      "author_id": "p_agent",
+      "role": "agent",
+      "time": "2026-11-10",
+      "status": "context",
+      "content": "R8 背景（agent 整理，非负责人原话）：目标是让性能与 Agent Prompt 两项都有可核验改进；性能按官方 JSONL 形态在本地复测，榜单名次只用于排优先级，本地结果不换算正式得分。本轮只改过滤精确路径，验收线是主要负载的 JSONL 查询中位耗时至少下降 15%；未达则保留 R7，并把候选与放弃依据交负责人。",
+      "note": "由 agent 根据 R8 指示整理，不作为学生证据，只用于给 r010–r016 提供上下文。"
+    },
+    {
+      "id": "r010",
+      "author_id": "p_codex_agent",
+      "role": "agent",
+      "time": "2026-11-10",
+      "status": "suggested_prediction",
+      "content": "Codex 在 A/B 前建议区分过滤选择率：12.5% 时可能小幅受益或持平，需先确认实际执行路径；50% 时可能更容易摊薄批处理准备开销；无过滤组预计无稳定变化。验收同时看分组结果、真值和整组 JSONL 耗时。",
+      "note": "内容来自 Codex 的实验前建议。没有可核验的负责人独立预测原文。50% 仅做正确性测试，未做完整性能 A/B。"
+    },
+    {
+      "id": "r011",
+      "author_id": "p_tool",
+      "role": "tool",
+      "time": "2026-11-10",
+      "status": "executed_pass",
+      "content": "本地进程探针（不含 docker/JSONL 传输开销），10,000 行×128 维，每轮 300 条过滤 + 300 条无过滤 TopK=10，R7 与候选交替 3 轮：R7 过滤中位 0.2765 ms，候选 0.2285 ms；逐轮比值 0.804/0.825/0.898，中位约 0.826（-17.4%），最好一轮 -19.6%。无过滤 R7 0.2451 ms、候选 0.2562 ms，比值 0.981/1.025/1.079，在噪声内。",
+      "note": "命令见 build/r8/scripts/ab_local_probe.sh；原始数据 build/r8/evidence/local-probe-ab.jsonl。"
+    },
+    {
+      "id": "r012",
+      "author_id": "p_tool",
+      "role": "tool",
+      "time": "2026-11-10",
+      "status": "executed_pass",
+      "content": "命令：python3 tests/benchmark_jsonl.py --image mvd-r8:r7-base --image mvd-r8:candidate --rows 10000 --queries 1000 --dimensions 128 --k 10 --batch 100 --rounds 6 --alternate-order --output build/r8/ab-r7-candidate-6\n镜像：r7-base sha256:7beb54b8…（binary f99af144…）；candidate sha256:fc12a894…（binary 8be1a74b…）。\n负载：每轮先写 10,000 行（100 行/批），再 500 条过滤 + 500 条无过滤 TopK=10 查询；6 轮交替顺序。所有轮 verified=true，Recall@10 两组均 1.0，journal 均为 5,491,470 B。\nR7 中位：写入 389.5942 ms；过滤组总 338.151 ms（每查询中位 0.6511）；无过滤组总 280.573 ms（0.5423）；索引准备 4.915 ms。\n候选中位：写入 388.4241 ms；过滤组总 278.060 ms（0.5465）；无过滤组总 265.951 ms（0.5231）；索引准备 2.0195 ms。\n结果：过滤组总 338.151→278.060 ms（-17.8%），每查询中位 0.6511→0.5465 ms（-16.1%）；两组合计 618.7→544.0 ms（-12.1%）。\n过滤组逐轮总耗时比 0.767/0.805/0.800/0.847/0.875/0.849，中位 0.826（-17.4%）。无过滤组逐轮 0.892/0.927/0.914/0.984/0.999/0.991，中位 0.956；该路径代码未改，差异按漂移/噪声记录，不作为收益。两组合计逐轮 0.823/0.861/0.852/0.909/0.932/0.914；后 3 轮约 -9%。写入逐轮 1.095/0.974/0.974/0.996/0.999/1.001，无稳定变化；写入内存峰值中位 8,482,816→9,668,608 B，查询峰值约 14.3 MB 两组相近。",
+      "note": "原始结果 build/r8/ab-r7-candidate-6/result.json；日志 build/r8/evidence/ab-r7-candidate-6.log。"
+    },
+    {
+      "id": "r013",
+      "author_id": "p_codex_agent",
+      "role": "agent",
+      "time": "2026-11-10",
+      "status": "review_analysis",
+      "content": "Codex 复核：过滤组单条中位耗时下降 16.1%，整组下降 12.1%，后 3 轮约下降 9%。收益集中在过滤组，整组实测未达到预定 15% 门槛。建议保留 R7，候选和实验记录留档。最终执行记录见 r021。",
+      "note": "这是 Codex 对实测的解释和建议。负责人没有提供可引用的独立技术解释原文。"
+    },
+    {
+      "id": "r014",
+      "author_id": "p_tool",
+      "role": "tool",
+      "time": "2026-11-10",
+      "status": "executed_pass",
+      "content": "命令：python3 tests/benchmark_jsonl.py --image mvd-r8:r7-base --image mvd-r8:candidate --rows 10000 --queries 200 --dimensions 128 --k 10 --batch 100 --rounds 3 --alternate-order --clustered --selectivity 0.125 --output build/r8/migration-clustered\n聚类生成：16 个中心，点=中心+U(-0.05,0.05)，按 12.5%/87.5% 随机分到 category 0/1；100 条过滤 + 100 条无过滤查询。所有轮 verified=true，Recall@10 两组均 1.0，journal 均为 5,491,470 B。\nR7 中位：写入 608.7385 ms；过滤组总 63.769 ms（0.6230）；无过滤 58.085 ms（0.5610）；索引准备 19.172 ms。候选中位：写入 576.2024 ms；过滤组总 63.086 ms（0.6048）；无过滤 61.759 ms（0.5962）；索引准备计时出现负值，该指标无效，不作比较。\n结果：过滤组总 63.769→63.086 ms（-1.1%），每查询中位 0.6230→0.6048 ms（-2.9%）；两组合计 121.854→124.845 ms（+2.5%）。\n过滤组逐轮 -5.0%/-5.8%/+1.4%；无过滤组逐轮 +8.3%/-0.5%/+7.5%。",
+      "note": "原始结果 build/r8/migration-clustered/result.json；日志 build/r8/evidence/migration-clustered.log。"
+    },
+    {
+      "id": "r015",
+      "author_id": "p_codex_agent",
+      "role": "agent",
+      "time": "2026-11-10",
+      "status": "review_analysis",
+      "content": "Codex 复核：在 12.5% 过滤的聚类迁移实验中，过滤组单条中位耗时只下降约 3%，逐轮结果有正有负，无过滤组单条中位耗时上升约 6%，两组合计耗时上升 2.5%。这三轮结果不足以把均匀数据上的收益外推到聚类负载，也不足以将差异唯一归因于数据分布。",
+      "note": "这是 Codex 对聚类实测的解释，不作为负责人发言。r016 的 UPDATE/DELETE 回归验证结果正确性，不衡量修改后的查询性能。"
+    },
+    {
+      "id": "r016",
+      "author_id": "p_tool",
+      "role": "tool",
+      "time": "2026-11-10",
+      "status": "executed_pass",
+      "content": "命令：python3 tests/selftest.py --exe build/r8/final-minivectordb （R7 最终镜像二进制）与 build/r8/candidate-image-minivectordb（候选镜像二进制）；同一套 28 项用例。新增 test_filtered_batch_selectivity_matrix_against_oracle：1,536 行×8 维，均匀/聚类两表，0%/1%/12.5%/50%/100% 选择率，含重复向量与 K>匹配数；与独立 Python oracle 比对 id、顺序、距离，并把索引路径与事务扫描路径的距离字符串逐字符比对。新增 test_filtered_batch_after_mutations_matches_oracle：1,536 行、8 组、g=3 过滤，覆盖 UPDATE/DELETE/ROLLBACK/重插。\n结果：28/28 通过；UPDATE/DELETE/ROLLBACK/重插后，过滤 TopK 与独立 oracle 的 id、顺序、距离一致，索引路径与事务扫描路径的距离字符串逐字符相同。（R7 用时 104.869 s，候选用时 108.801 s（复跑）；12.5%/50%/100% 命中候选批处理门限，1%/0% 走标量路径。）",
+      "note": "最终二进制取自 mvd-r8:final（R7）与 mvd-r8:candidate；候选未合入。"
+    },
+    {
+      "id": "r017",
+      "author_id": "p_lead",
+      "role": "human",
+      "time": "2026-11-10",
+      "status": "statement",
+      "content": "然后现在官方仓库好像又更新了，你快去看看",
+      "note": "负责人推动核查官方仓库的原话；文本 READY 被拒的复现与技术判断由 Codex/官方工具完成，不计为学生独立技术证据。"
+    },
+    {
+      "id": "r018",
+      "author_id": "p_tool",
+      "role": "tool",
+      "time": "2026-11-10",
+      "status": "executed_pass",
+      "content": "官方 protocol_check（固定提交 f4d4e266…）：修复前用同一工具复现文本 READY 导致的 invalid JSON response；默认改为 JSONL 后，--handshake-only 与 --case sql_crud 通过。本轮最终镜像 mvd-r8:final（=r7-base，binary f99af144…）复跑 handshake PASS、sql_crud PASS、全量公开 20/20 PASS。归属：复现与验证由 Codex/官方工具执行。",
+      "note": "负责人推动核查的原话见 r017；本条只记录工具结果，不写成负责人技术判断。"
+    },
+    {
+      "id": "r019",
+      "author_id": "p_lead",
+      "role": "human",
+      "time": "2026-11-10",
+      "status": "statement",
+      "content": "欧克，给出提示词我让dsh修",
+      "note": "负责人推动修复的原话。Codex 独立复现故障，DSH 实施修复并复测；本条不计为学生独立技术证据。"
+    },
+    {
+      "id": "r020",
+      "author_id": "p_tool",
+      "role": "tool",
+      "time": "2026-11-10",
+      "status": "executed_pass",
+      "content": "R7 报告 build/r7-freeze-20261110-1238/REPORT.md：4,000 行×约 1 KiB，客户端在成功前缀后把最终归并的 run-11.tmp/run-12.tmp 各截断 1 字节；旧实现收到完整 JSON、ok=true、reported_rows=3,987（应 4,000）、exit_code=0，stderr 为 IO: corrupt sort spill file (response already started, JSON object closed)，下一请求仍正常服务。修复后不补闭合字节、不写第二个 JSON、stderr 诊断、退出码非 0、停止后续请求；新增 Linux 用例 test_jsonl_final_merge_read_failure_aborts_session 断言无完整 ok:true、后续请求不再被服务、journal 未变、.sort-tmp 清理、重启 4,000 行一致。归属：Codex 独立复现，DSH 实施修复并复测。",
+      "note": "负责人推动修复的原话见 r019；本条只记录工具结果，不写成负责人技术判断。"
+    },
+    {
+      "id": "r021",
+      "author_id": "p_tool",
+      "role": "tool",
+      "time": "2026-11-10",
+      "status": "executed",
+      "content": "按本轮冻结决定（取舍分析见 r013），最终源码保持 R7 提交 229d9ff2580c8c8b2230f428391e4d5691bb5698；R8 候选只存在于 .worktrees/r8，未合并、未提交、未推送。最终镜像 mvd-r8:final 与 r7-base 同一 image id sha256:7beb54b8…，二进制 f99af144…。官方验证：handshake/sql_crud/全量公开 20/20 通过；自测 R7 与候选各 28/28；R7 源码已通过 2026-11-10 12:55 的正式功能准入。仅更新 Prompt 的本地版本尚未正式提测。",
+      "note": "最终冻结时的执行记录。R7 正式状态来自负责人提供的评测截图。"
+    },
+    {
+      "id": "r022",
+      "author_id": "p_tool",
+      "role": "tool",
+      "time": "2026-11-10",
+      "status": "executed_pass",
+      "content": "DSH 复测：冻结 R7（镜像 7beb54b8…，二进制 f99af144…）与 R8（镜像 fc12a894…，二进制 8be1a74b…），均匀和聚类均采用 10,000×128、约 12.5% 过滤行选择率、每轮 500 条过滤与 500 条无过滤查询，K=10，种子 20261109，每种数据交替 A/B 4 轮。\n均匀数据：过滤组 446.406→409.371 ms（-8.30%）；无过滤组 384.288→383.311 ms（-0.25%）；整组 826.742→794.215 ms（-3.93%）。\n聚类数据：过滤组 459.826→416.299 ms（-9.47%）；无过滤组 387.953→386.935 ms（-0.26%）；整组 848.598→802.094 ms（-5.48%）。\n两种数据合计 16 个镜像轮次、16,000 条测量查询，均 verified=true，两个查询组 Recall@10=1.0，journal 均为 5,491,470 B。中位数按各轮耗时重算，整组使用每轮两组耗时之和再取中位数。",
+      "note": "原始记录为 build/r8-retest-20261110-1915/uniform-result.json 和 clustered-result.json。命令见同目录 RETEST.md；使用 tests/benchmark_jsonl.py 与参数 --rows 10000 --queries 1000 --dimensions 128 --k 10 --batch 100 --seed 20261109 --rounds 4 --alternate-order --selectivity 0.125，聚类额外使用 --clustered。"
+    },
+    {
+      "id": "r023",
+      "author_id": "p_codex_agent",
+      "role": "agent",
+      "time": "2026-11-10",
+      "status": "review_analysis",
+      "content": "旧聚类试验的约 3% 是 200 条查询下的过滤组单条中位耗时改善，新试验的约 9% 是 1,000 条查询下的过滤组总耗时改善。两者对应不同负载与统计口径，保留为各自场景的测量。等条件复测下两种数据的过滤组都有局部收益，整组分别仅下降 3.93% 和 5.48%，未达 15% 门槛。旧均匀 8 类构造的附加复测也未复现最初的 17.8% 过滤组收益。现有证据不足以把差异单独归因于数据分布或查询量；维持 R7，R8 留档。",
+      "note": "Codex 根据原始逐轮数据的复核意见，不作为学生证据。旧聚类实测见 r014，新实测见 r022。"
+    },
+    {
+      "id": "r024",
+      "author_id": "p_tool",
+      "role": "tool",
+      "time": "2026-11-10",
+      "status": "executed",
+      "content": "DSH 对 R7 做 JSONL 分段测量：批写墙钟约 413.4 ms，其中向量字面量解析 128.74 ms，fdatasync 135.47 ms。决定测试普通十进制 float32 转换快路径，保留 journal、同步和提交确认语义。隔离微基准共 1,280,000 个坐标，strtof 51.06 ns/坐标、from_chars 19.47 ns/坐标，位模式零差异；该倍率只适用于转换微基准。",
+      "note": "测量与微基准见 build/r8-profile/REPORT.md。过滤侧逐行插桩有额外开销。"
+    },
+    {
+      "id": "r025",
+      "author_id": "p_tool",
+      "role": "tool",
+      "time": "2026-11-10",
+      "status": "executed_pass",
+      "content": "DSH 实施 R9，仅修改 src/sql.cpp 的 coordinate()：from_chars 成功、完整消费且结果有限时使用快路径，其余保持原 strtof 检查。GCC 14.2 差分覆盖 2,816,057 个坐标和 48 个实际 SQL 步骤，零差异。R7/R9 冻结镜像在两种数据上各做 6 轮交替 JSONL A/B。均匀批写中位 416.003→370.494 ms（-10.94%，5/6 轮更快）；聚类 720.818→628.004 ms（-12.88%，6/6 轮更快）。两组查询未见稳定退化，Recall@10 均为 1.0，重启后内容校验通过。最终镜像通过握手、sql_crud 和全部 20 个公开用例（95 条 SQL），自测 26/26，定向回归 15/15。",
+      "note": "原始差分、逐轮结果和官方工具记录见 build/r9-final/REPORT.md、ab-summary.json、official-acceptance.json。"
+    },
+    {
+      "id": "r026",
+      "author_id": "p_codex_agent",
+      "role": "agent",
+      "time": "2026-11-10",
+      "status": "review_analysis",
+      "content": "Codex 复核：均匀数据的独立 3 轮筛查只快 4.70%，扩展至 6 轮后的中位改进超过本地 8% 门槛。查询无稳定退化，但均匀写峰值中位数增加约 0.81 MiB，聚类写峰值下降，I/O 因 WSL2 cgroup v1 未取到可用统计。建议整合 R9，R8 留档。这些是本地验证，不能换算为正式性能分。",
+      "note": "本条是 Codex 的分析，不作为新增学生独立计分证据。"
     }
   ],
   "units": [
@@ -191,6 +377,12 @@
     "官方首批公开用例可用于本地核对 SQL 与预期结果。完整正式驱动、通信细节、隐藏用例和性能基线未用于本次本地复测。",
     "r003–r006 为队友提供的负责人口述原文，保留原有口语和笔误。r002 是当时的 Agent 草稿。",
     "r007–r008 是工具独立复测。现有材料未记录学生参与这两次复测后的判断，因此三个独立实例仍标为 0.5 档。",
-    "历史 c4 对照通过实际二进制摘要定位。c7 通过冻结清单和二进制摘要定位。"
+    "历史 c4 对照通过实际二进制摘要定位。c7 通过冻结清单和二进制摘要定位。",
+    "本轮 A/B 的写入内存峰值中位 8.48→9.67 MB，查询峰值约 14.3 MB，两组相近。写入内存差异原因未验证。",
+    "旧聚类试验查询数少于旧均匀试验。等条件复测时两种数据过滤组都有局部收益，但只有约 12.5% 选择率一档，整组均未达 15% 门槛。",
+    "官方公开 20/20 为本地 Docker 自测。R7 另有平台正式准入通过记录；Prompt 更新版还未正式提测。",
+    "READY 问题由 Codex 和官方工具复现。最终归并问题由 Codex 复现、DSH 修复并复测。保留负责人的两条实际请求作为背景。",
+    "50% 过滤只做了正确性自测，未进行完整性能 A/B。",
+    "R9 的均匀写入峰值有约 0.81 MiB 中位上浮，且本地缺少有效 cgroup I/O 统计。R9 的正式成绩未验证。"
   ]
 }
