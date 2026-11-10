@@ -1,8 +1,11 @@
+#include "protocol.hpp"
 #include "sql.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
 
 #ifdef _WIN32
@@ -116,13 +119,23 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     try {
+        // Precedence: --data-dir argument > MVD_DATA_DIR environment > "data".
+        // The container image sets MVD_DATA_DIR=/data so that overriding the
+        // image CMD (for example with only --mode ann) keeps using the volume.
         std::filesystem::path directory = "data";
+        if (const char* configured = std::getenv("MVD_DATA_DIR"); configured && *configured)
+            directory = std::filesystem::path(configured);
         bool line_mode = false;
         bool approximate = false;
+        bool json_protocol = true;
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
-            if (arg == "--data-dir" && i + 1 < argc) directory = std::filesystem::u8path(argv[++i]);
-            else if (arg == "--input" && i + 1 < argc) {
+            if (arg == "--data-dir" && i + 1 < argc) directory = std::filesystem::path(argv[++i]);
+            else if (arg == "--protocol" && i + 1 < argc) {
+                const std::string value = argv[++i];
+                if (value != "json" && value != "text") throw std::runtime_error("invalid --protocol");
+                json_protocol = value == "json";
+            } else if (arg == "--input" && i + 1 < argc) {
                 const std::string value = argv[++i];
                 if (value != "line" && value != "sql") throw std::runtime_error("invalid --input");
                 line_mode = value == "line";
@@ -131,14 +144,24 @@ int main(int argc, char** argv) {
                 if (value != "exact" && value != "ann") throw std::runtime_error("invalid --mode");
                 approximate = value == "ann";
             } else if (arg == "--help") {
-                std::cout << "minivectordb [--data-dir PATH] [--input sql|line] [--mode exact|ann]\n";
+                std::cout << "minivectordb [--data-dir PATH] [--protocol json|text]\n"
+                             "             [--input sql|line] [--mode exact|ann]\n"
+                             "data directory: --data-dir, else $MVD_DATA_DIR, else ./data\n"
+                             "protocol: json (default, official JSONL) or text (local tools)\n";
                 return 0;
             } else {
                 throw std::runtime_error("unknown argument: " + arg);
             }
         }
         mvd::Database db(directory);
-        mvd::SqlSession session(db, std::cout, approximate);
+        if (json_protocol) {
+            // ready is emitted only after the journal is recovered and the
+            // vector index snapshots are initialized by Database's constructor.
+            std::cout << "{\"type\":\"ready\"}\n" << std::flush;
+            return mvd::run_json_protocol(db, std::cin, std::cout, std::cerr);
+        }
+        auto sink = mvd::make_text_sink(std::cout);
+        mvd::SqlSession session(db, *sink, approximate);
         Protocol protocol(session);
         std::cout << "READY\n" << std::flush;
         std::string line;

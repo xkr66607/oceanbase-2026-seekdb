@@ -58,6 +58,7 @@ public:
                          const std::map<std::size_t, Value>& assignments);
     std::uint64_t erase(const std::string& table, const Predicate& predicate);
     void scan(const Schema& schema, const Visitor& visit);
+    const std::filesystem::path& directory() const;
     bool scan_vector_index(const Schema& schema, std::size_t column, const Vector& query,
                            std::size_t limit, bool approximate, bool filtered,
                            const Predicate& filter, const Visitor& visit);

@@ -1,4 +1,4 @@
-"""Synthetic local workload matching the published default shape, not the official driver."""
+"""Synthetic local text-protocol workload matching the published shape, not the official driver."""
 import argparse
 import contextlib
 import heapq
@@ -15,7 +15,7 @@ import time
 
 @contextlib.contextmanager
 def database(exe, directory, mode):
-    with subprocess.Popen([str(exe), "--data-dir", str(directory), "--mode", mode],
+    with subprocess.Popen([str(exe), "--data-dir", str(directory), "--protocol", "text", "--mode", mode],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           encoding="utf-8") as process:
         client = Client(process)
@@ -196,7 +196,7 @@ def main():
     if build.resolve().parent != root:
         raise SystemExit("build must be inside the workspace")
     artifacts = Path(tempfile.mkdtemp(prefix="perf-", dir=build))
-    print(f"Artifacts: {artifacts}", flush=True)
+    print(f"Artifacts: {artifacts} (local text protocol, not the official JSONL driver)", flush=True)
     records, writes, questions = workload(options.rows, options.queries, options.dimensions, options.seed)
     values = []
     for i in range(options.rounds):
@@ -205,11 +205,12 @@ def main():
         print(json.dumps({"round": i + 1, **row}), flush=True)
     result = {
         "executable_sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
+        "protocol": "text",
         "workload": {k: v for k, v in vars(options).items() if k != "exe"},
         "rounds": values,
         "median_write_ms": statistics.median(row["write_ms"] for row in values),
         "median_query_ms": statistics.median(row["query_ms"] for row in values),
-        "scope": "synthetic fixture, process counters, not official cgroup metrics",
+        "scope": "synthetic fixture, local text protocol, process counters, not official cgroup metrics",
     }
     (artifacts / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"median_write_ms": result["median_write_ms"],

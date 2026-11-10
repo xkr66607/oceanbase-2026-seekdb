@@ -1,7 +1,9 @@
 """Check the standalone CLI, with real process crashes and an in-memory oracle."""
 import argparse
 import contextlib
+import json
 import math
+import os
 from pathlib import Path
 import queue
 import random
@@ -18,7 +20,7 @@ TIMEOUT = 20
 
 
 def command(directory: Path, *args: str) -> list[str]:
-    return [str(EXE), "--data-dir", str(directory), *args]
+    return [str(EXE), "--data-dir", str(directory), "--protocol", "text", *args]
 
 
 def batch(directory: Path, *sql: str, mode: str = "exact") -> list[str]:
@@ -523,6 +525,508 @@ class MiniVectorDBTest(unittest.TestCase):
         out = subprocess.run(command(self.data), input="SELECT id FROM t WHERE id >= 6398 ORDER BY id LIMIT 2;\n",
                              encoding="utf-8", capture_output=True, preexec_fn=restrict, timeout=TIMEOUT, check=True)
         self.assertEqual(out.stdout.splitlines(), ["READY", "RESULT\tid", "ROW\t6398", "ROW\t6399", "END\t2"])
+
+    def test_data_dir_environment_default_and_override(self):
+        environment = ARTIFACTS / (self._testMethodName + "-env")
+        overridden = ARTIFACTS / (self._testMethodName + "-dir")
+        env = dict(os.environ, MVD_DATA_DIR=str(environment))
+        create = subprocess.run([str(EXE), "--protocol", "text"],
+                                input="CREATE TABLE t (id BIGINT PRIMARY KEY);\nINSERT INTO t VALUES (7);\n",
+                                env=env, encoding="utf-8", capture_output=True, timeout=TIMEOUT, check=False)
+        self.assertEqual((create.returncode, create.stderr), (0, ""), create.stderr)
+        self.assertEqual(create.stdout.splitlines(), ["READY", "OK\t0", "OK\t1"])
+        self.assertTrue((environment / "journal.mvd").is_file())
+        again = subprocess.run([str(EXE), "--protocol", "text"], input="SELECT id FROM t;\n", env=env,
+                              encoding="utf-8", capture_output=True, timeout=TIMEOUT, check=False)
+        self.assertEqual((again.returncode, again.stderr), (0, ""), again.stderr)
+        self.assertEqual(again.stdout.splitlines(), ["READY", "RESULT\tid", "ROW\t7", "END\t1"])
+        # An explicit --data-dir wins over the environment default.
+        other = subprocess.run(command(overridden), input="SELECT id FROM t;\n", env=env,
+                              encoding="utf-8", capture_output=True, timeout=TIMEOUT, check=False)
+        self.assertEqual((other.returncode, other.stderr), (0, ""), other.stderr)
+        self.assertEqual(other.stdout.splitlines(), ["READY", "ERROR\tUNKNOWN_TABLE\tunknown table: t"])
+        self.assertTrue((overridden / "journal.mvd").is_file())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux process memory limits")
+    def test_order_by_without_limit_under_memory_limit(self):
+        import resource
+
+        limit = 24 * 1024**2
+
+        def restrict():
+            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+
+        def body(i):
+            # Reverse-encoded numeric prefix: ordering by body is the reverse of
+            # the id blocks, and 40 duplicate sort keys share one prefix.
+            prefix = f"{9999 - i % 40:04d}"
+            return prefix + "-" + "z" * (1024 - len(prefix) - 1)
+
+        records = [(i, body(i)) for i in range(6400)]
+        ascending = sorted(records, key=lambda r: (r[1], r[0]))
+        descending = []
+        for key in sorted({r[1] for r in records}, reverse=True):
+            descending.extend([r for r in ascending if r[1] == key])
+
+        def insert(send, start, count):
+            values = ",".join(f"({i},'{body(i)}')" for i in range(start, start + count))
+            self.assertEqual(send("INSERT INTO t VALUES " + values + ";"), f"OK\t{count}")
+
+        def read_rows(p, header, expected_count):
+            rows = []
+            while True:
+                line = p.stdout.readline().rstrip("\r\n")
+                if line.startswith("END\t"):
+                    self.assertEqual(int(line[4:]), expected_count)
+                    self.assertEqual(len(rows), expected_count)
+                    return rows
+                self.assertTrue(line.startswith("ROW\t"), line[:64])
+                fields = line[4:].split("\t")
+                rows.append((int(fields[0]), fields[1]))
+
+        with subprocess.Popen(command(self.data), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, encoding="utf-8", preexec_fn=restrict) as p:
+            def send(sql):
+                p.stdin.write(sql + "\n")
+                p.stdin.flush()
+                return p.stdout.readline().rstrip("\r\n")
+
+            self.assertEqual(p.stdout.readline().strip(), "READY")
+            self.assertEqual(send("CREATE TABLE t (id BIGINT PRIMARY KEY, body VARCHAR(1024));"), "OK\t0")
+            for start in range(0, 6400, 100):
+                insert(send, start, 100)
+            self.assertEqual(send("SELECT id,body FROM t ORDER BY body;"), "RESULT\tid\tbody")
+            self.assertEqual(read_rows(p, None, 6400), ascending)
+            self.assertEqual(send("SELECT id,body FROM t ORDER BY body DESC;"), "RESULT\tid\tbody")
+            self.assertEqual(read_rows(p, None, 6400), descending)
+            self.assertEqual(send("SELECT id,body FROM t WHERE id <= 400 ORDER BY body;"), "RESULT\tid\tbody")
+            self.assertEqual(read_rows(p, None, 401), [r for r in ascending if r[0] <= 400])
+            # Uncommitted rows are visible to the transaction's own sort.
+            self.assertEqual(send("BEGIN;"), "OK\t0")
+            insert(send, 6400, 50)
+            expected_txn = sorted(records + [(i, body(i)) for i in range(6400, 6450)],
+                                  key=lambda r: (r[1], r[0]))
+            self.assertEqual(send("SELECT id,body FROM t WHERE id >= 6390 ORDER BY body;"), "RESULT\tid\tbody")
+            self.assertEqual(read_rows(p, None, 60), [r for r in expected_txn if r[0] >= 6390])
+            self.assertEqual(send("ROLLBACK;"), "OK\t0")
+            self.assertEqual(send("SELECT id,body FROM t WHERE id >= 6390 ORDER BY body;"), "RESULT\tid\tbody")
+            self.assertEqual(read_rows(p, None, 10), [r for r in ascending if r[0] >= 6390])
+            p.stdin.write(".quit\n")
+            p.stdin.flush()
+            p.wait(timeout=TIMEOUT)
+            self.assertEqual((p.returncode, p.stderr.read()), (0, ""))
+        self.assertFalse(any(self.data.glob(".sort-tmp/*")))
+        restarted = subprocess.run(command(self.data), input="SELECT id FROM t WHERE id >= 6398 ORDER BY id DESC;\n",
+                                   encoding="utf-8", capture_output=True, preexec_fn=restrict, timeout=TIMEOUT, check=True)
+        self.assertEqual(restarted.stdout.splitlines(),
+                         ["READY", "RESULT\tid", "ROW\t6399", "ROW\t6398", "END\t2"])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux file-size limits")
+    def test_order_by_spill_write_failure_keeps_response_boundary(self):
+        import hashlib
+        import resource
+        import signal
+
+        limit = 1280 * 1024
+
+        def restrict():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+
+        def body(i):
+            prefix = f"{9999 - i % 40:04d}"
+            return prefix + "-" + "z" * (1024 - len(prefix) - 1)
+
+        def digest():
+            hasher = hashlib.sha256()
+            with open(self.data / "journal.mvd", "rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    hasher.update(chunk)
+            return hasher.hexdigest()
+
+        inserts = []
+        for start in range(1, 4001, 100):
+            values = ",".join(f"({i},'{body(i)}')" for i in range(start, start + 100))
+            inserts.append("INSERT INTO t VALUES " + values + ";")
+        self.assertEqual(batch(self.data, "CREATE TABLE t (id BIGINT PRIMARY KEY, body VARCHAR(1024));", *inserts),
+                         ["READY", "OK\t0"] + ["OK\t100"] * 40)
+        journal_before = digest()
+
+        with subprocess.Popen(command(self.data), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, encoding="utf-8", preexec_fn=restrict) as p:
+            def send(sql):
+                p.stdin.write(sql + "\n")
+                p.stdin.flush()
+                return p.stdout.readline().rstrip("\r\n")
+
+            self.assertEqual(p.stdout.readline().strip(), "READY")
+            # 10 spill segments (~924 KiB each) fit below the file size limit, so
+            # the failure must happen while merging them; the reply has to be a
+            # single ERROR, without a RESULT or ROW before it and without END.
+            failed = send("SELECT * FROM t ORDER BY body;")
+            self.assertTrue(failed.startswith("ERROR\tIO\t"), failed)
+            self.assertIn("sort", failed)
+            self.assertEqual(send("SELECT id FROM t ORDER BY id LIMIT 1;"), "RESULT\tid")
+            self.assertEqual([p.stdout.readline().rstrip("\r\n") for _ in range(2)], ["ROW\t1", "END\t1"])
+            p.stdin.write(".quit\n")
+            p.stdin.flush()
+            p.wait(timeout=TIMEOUT)
+            self.assertEqual((p.returncode, p.stderr.read()), (0, ""))
+        self.assertFalse(any(self.data.glob(".sort-tmp/*")))
+        self.assertFalse((self.data / ".sort-tmp").exists())
+        self.assertEqual(digest(), journal_before)
+
+
+    def test_jsonl_handshake_types_and_error_continuation(self):
+        special = "中文;'分号\t\n\\尾"
+        literal = special.replace("\\", "\\\\").replace("'", "''")
+        with JsonSession(self.data) as session:
+            created = session.execute(
+                "CREATE TABLE docs (id BIGINT PRIMARY KEY, content VARCHAR(32), embedding VECTOR(2));")
+            self.assertEqual(created, {"id": 1, "ok": True})
+            inserted = session.execute(
+                "INSERT INTO docs VALUES (1,'" + literal + "','[3,4]'), "
+                "(9007199254740993,'big','[0,1]');")
+            self.assertEqual(inserted, {"id": 2, "ok": True, "affected_rows": 2})
+            # A bare INSERT carries the statement text literally, including the
+            # semicolon inside the string; nothing splits the JSON line on ';'.
+            queried = session.execute("SELECT id, content, embedding FROM docs ORDER BY id;")
+            self.assertEqual(queried["columns"], ["id", "content", "embedding"])
+            self.assertEqual(queried["rows"], [[1, special, [3, 4]], [9007199254740993, "big", [0, 1]]])
+            self.assertIsInstance(queried["rows"][1][0], int)
+            self.assertEqual(queried["rows"][1][0], 9007199254740993)
+            # Empty result sets keep the column names.
+            empty = session.execute("SELECT id FROM docs WHERE id = 7;")
+            self.assertEqual(empty, {"id": 4, "ok": True, "columns": ["id"], "rows": []})
+            # SQL errors answer with a non-empty code and the session continues.
+            failed = session.execute("SELECT missing FROM docs;")
+            self.assertIs(failed["ok"], False)
+            self.assertIsInstance(failed["error"]["code"], str)
+            self.assertTrue(failed["error"]["code"])
+            recovered = session.execute("SELECT id FROM docs ORDER BY id LIMIT 1;")
+            self.assertEqual(recovered["rows"], [[1]])
+            # id keeps its JSON type: string, large integer, and float.
+            self.assertEqual(session.execute("SELECT id FROM docs LIMIT 1;", ident="client-7")["id"],
+                             "client-7")
+            big_id = session.execute("SELECT id FROM docs LIMIT 1;", ident=9007199254740993)["id"]
+            self.assertIsInstance(big_id, int)
+            self.assertEqual(big_id, 9007199254740993)
+            self.assertEqual(session.execute("SELECT id FROM docs LIMIT 1;", ident=1.5)["id"], 1.5)
+            session.shutdown()
+        with JsonSession(self.data) as session:
+            persisted = session.execute("SELECT id, content FROM docs ORDER BY id;")
+            self.assertEqual(persisted["rows"], [[1, special], [9007199254740993, "big"]])
+            session.shutdown()
+
+    def test_jsonl_mode_switch_and_transaction_continuity(self):
+        with JsonSession(self.data) as session:
+            session.execute("CREATE TABLE docs (id BIGINT PRIMARY KEY, embedding VECTOR(2));")
+            session.execute("CREATE VECTOR INDEX docs_vec ON docs(embedding);")
+            session.execute("INSERT INTO docs VALUES (1,'[0,0]'),(2,'[1,0]'),(3,'[0,2]');")
+            exact = session.execute("SELECT id FROM docs ORDER BY L2_DISTANCE(embedding,'[0,0]') LIMIT 10;",
+                                    mode="exact")
+            approx = session.execute("SELECT id FROM docs ORDER BY L2_DISTANCE(embedding,'[0,0]') LIMIT 10;",
+                                     mode="ann")
+            self.assertEqual(exact["rows"], [[1], [2], [3]])
+            self.assertEqual(approx["rows"], [[1], [2], [3]])
+            session.execute("BEGIN;")
+            session.execute("INSERT INTO docs VALUES (4,'[5,0]');")
+            inside = session.execute("SELECT id FROM docs ORDER BY id;", mode="ann")
+            self.assertEqual(inside["rows"], [[1], [2], [3], [4]])
+            session.execute("ROLLBACK;")
+            self.assertEqual(session.execute("SELECT id FROM docs ORDER BY id;")["rows"],
+                             [[1], [2], [3]])
+            session.execute("BEGIN;")
+            session.execute("INSERT INTO docs VALUES (5,'[9,0]');")
+            session.execute("COMMIT;")
+            session.shutdown()
+        with JsonSession(self.data) as session:
+            self.assertEqual(session.execute("SELECT id FROM docs ORDER BY id;", mode="ann")["rows"],
+                             [[1], [2], [3], [5]])
+            session.shutdown()
+
+    def test_jsonl_shutdown_rolls_back_and_restart_reuses_volume(self):
+        with JsonSession(self.data) as session:
+            session.execute("CREATE TABLE docs (id BIGINT PRIMARY KEY, content VARCHAR(16));")
+            session.execute("INSERT INTO docs VALUES (1,'one'),(2,'two'),(3,'three');")
+            session.execute("BEGIN;")
+            session.execute("DELETE FROM docs WHERE id >= 1;")
+            self.assertEqual(session.execute("SELECT id FROM docs ORDER BY id;")["rows"], [])
+            # shutdown while the transaction is still open: the next process on
+            # the same data directory must see the rolled-back rows.
+            session.shutdown()
+        with JsonSession(self.data) as session:
+            self.assertEqual(session.execute("SELECT id FROM docs ORDER BY id;")["rows"],
+                             [[1], [2], [3]])
+            session.shutdown()
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux file-size limits")
+    def test_jsonl_spill_write_failure_keeps_single_error(self):
+        import hashlib
+        import resource
+        import signal
+
+        def body(i: int) -> str:
+            prefix = f"{9999 - i % 40:04d}"
+            return prefix + "-" + "z" * (1024 - len(prefix) - 1)
+
+        def digest() -> str:
+            hasher = hashlib.sha256()
+            with open(self.data / "journal.mvd", "rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    hasher.update(chunk)
+            return hasher.hexdigest()
+
+        with JsonSession(self.data) as session:
+            session.execute("CREATE TABLE t (id BIGINT PRIMARY KEY, body VARCHAR(1024));")
+            for start in range(1, 4001, 100):
+                values = ",".join(f"({i},'{body(i)}')" for i in range(start, start + 100))
+                response = session.execute("INSERT INTO t VALUES " + values + ";")
+                self.assertEqual(response["affected_rows"], 100)
+            session.shutdown()
+        journal_before = digest()
+
+        limit = 1280 * 1024
+
+        def restrict():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+
+        with JsonSession(self.data, preexec_fn=restrict) as session:
+            # 10 spill segments of ~924 KiB fit under the 1280 KiB cap, so the
+            # failure has to happen in the intermediate merge. The response must
+            # be one error object, without columns/rows, and the next request
+            # must still be served by the same process.
+            failed = session.execute("SELECT * FROM t ORDER BY body;")
+            self.assertIs(failed["ok"], False)
+            self.assertNotIn("columns", failed)
+            self.assertNotIn("rows", failed)
+            self.assertIn("sort", failed["error"]["message"])
+            self.assertTrue(failed["error"]["code"])
+            following = session.execute("SELECT id FROM t ORDER BY id LIMIT 1;")
+            self.assertEqual(following["rows"], [[1]])
+            session.shutdown()
+        self.assertFalse((self.data / ".sort-tmp").exists())
+        self.assertEqual(digest(), journal_before)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"),
+                         "requires truncating a sort segment held open by the final merge")
+    def test_jsonl_final_merge_read_failure_aborts_session(self):
+        import hashlib
+        import select
+        import time
+
+        def body(i: int) -> str:
+            prefix = f"{9999 - i % 40:04d}"
+            return prefix + "-" + "z" * (1024 - len(prefix) - 1)
+
+        def digest() -> str:
+            hasher = hashlib.sha256()
+            with open(self.data / "journal.mvd", "rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    hasher.update(chunk)
+            return hasher.hexdigest()
+
+        rows = [(i, body(i)) for i in range(1, 4001)]
+        expected = sorted(rows, key=lambda row: (row[1], row[0]))
+        with JsonSession(self.data) as session:
+            session.execute("CREATE TABLE t (id BIGINT PRIMARY KEY, body VARCHAR(1024));")
+            for start in range(0, 4000, 100):
+                values = ",".join(f"({i},'{body(i)}')" for i in range(start + 1, start + 101))
+                self.assertEqual(
+                    session.execute("INSERT INTO t VALUES " + values + ";")["affected_rows"], 100)
+            control = session.execute("SELECT * FROM t ORDER BY body;")
+            self.assertIs(control["ok"], True)
+            self.assertEqual(control["columns"], ["id", "body"])
+            self.assertEqual(control["rows"], [[i, text] for i, text in expected])
+            session.shutdown()
+        journal_before = digest()
+
+        process = subprocess.Popen(json_command(self.data), stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            self.assertEqual(process.stdout.readline(), b'{"type":"ready"}\n')
+            request = {"id": 1, "op": "execute", "sql": "SELECT * FROM t ORDER BY body;"}
+            process.stdin.write((json.dumps(request) + "\n").encode("utf-8"))
+            process.stdin.flush()
+
+            partial = bytearray()
+            run_count = 0
+            prefix_seen = False
+            deadline = time.monotonic() + TIMEOUT
+            while time.monotonic() < deadline and not prefix_seen:
+                ready, _, _ = select.select([process.stdout], [], [], 0.2)
+                if not ready:
+                    if process.poll() is not None:
+                        break
+                    continue
+                chunk = os.read(process.stdout.fileno(), 1 << 16)
+                if not chunk:
+                    break
+                partial.extend(chunk)
+                if b'"rows":[' in partial:
+                    prefix_seen = True
+                    # The success header is only sent after prepare(), so these
+                    # segments are exactly the inputs of the final merge that is
+                    # streaming rows right now. Truncate their tails while the
+                    # merge is still reading them.
+                    runs = sorted((self.data / ".sort-tmp").glob("*/run-*.tmp"))
+                    run_count = len(runs)
+                    self.assertGreaterEqual(run_count, 2)
+                    for path in runs:
+                        size = path.stat().st_size
+                        self.assertGreater(size, 1)
+                        os.truncate(path, size - 1)
+            self.assertTrue(prefix_seen, f"success prefix not observed, exit={process.poll()}")
+            self.assertGreaterEqual(run_count, 2)
+
+            deadline = time.monotonic() + TIMEOUT
+            while True:
+                ready, _, _ = select.select([process.stdout], [], [], 0.2)
+                if ready:
+                    chunk = os.read(process.stdout.fileno(), 1 << 16)
+                    if not chunk:
+                        break
+                    partial.extend(chunk)
+                elif process.poll() is not None:
+                    trailing = os.read(process.stdout.fileno(), 1 << 16)
+                    if not trailing:
+                        break
+                    partial.extend(trailing)
+                if time.monotonic() > deadline:
+                    self.fail("fault query did not terminate")
+            process.wait(timeout=TIMEOUT)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=TIMEOUT)
+
+        stderr = process.stderr.read().decode("utf-8", "replace")
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIn("aborting session", stderr)
+        self.assertIn("corrupt sort spill", stderr)
+        tail = bytes(partial)
+        self.assertIn(b'"ok":true', tail)
+        self.assertNotIn(b"\n", tail)
+        self.assertFalse(tail.rstrip().endswith(b"}]}"))
+        with self.assertRaises(json.JSONDecodeError):
+            json.loads(tail.decode("utf-8"))
+        # stdin is still open, yet the session stopped: a following request can
+        # never be served by this process.
+        with self.assertRaises(OSError):
+            process.stdin.write(b'{"id":2,"op":"execute","sql":"SELECT id FROM t;"}\n')
+            process.stdin.flush()
+        for stream in (process.stdin, process.stdout, process.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
+        self.assertFalse((self.data / ".sort-tmp").exists())
+        self.assertEqual(digest(), journal_before)
+
+        with JsonSession(self.data) as session:
+            recovered = session.execute("SELECT * FROM t ORDER BY body;")
+            self.assertIs(recovered["ok"], True)
+            self.assertEqual(recovered["rows"], [[i, text] for i, text in expected])
+            session.shutdown()
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux process memory limits")
+    def test_jsonl_large_result_streams_under_memory_limit(self):
+        import resource
+
+        limit = 24 * 1024**2
+
+        def restrict():
+            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+
+        def body(i: int) -> str:
+            prefix = f"{9999 - i % 40:04d}"
+            return prefix + "-" + "z" * (1024 - len(prefix) - 1)
+
+        rows = [(i, body(i)) for i in range(1, 4001)]
+        expected = sorted(rows, key=lambda row: (row[1], row[0]))
+        with JsonSession(self.data, preexec_fn=restrict) as session:
+            session.execute("CREATE TABLE t (id BIGINT PRIMARY KEY, body VARCHAR(1024));")
+            for start in range(0, 4000, 100):
+                values = ",".join(f"({i},'{body(i)}')" for i in range(start + 1, start + 101))
+                self.assertEqual(session.execute("INSERT INTO t VALUES " + values + ";")["affected_rows"], 100)
+            response = session.execute("SELECT id, body FROM t ORDER BY body;")
+            self.assertIs(response["ok"], True)
+            self.assertEqual(response["columns"], ["id", "body"])
+            self.assertEqual(len(response["rows"]), 4000)
+            self.assertEqual(response["rows"][:3], [[row[0], row[1]] for row in expected[:3]])
+            self.assertEqual(response["rows"][-3:], [[row[0], row[1]] for row in expected[-3:]])
+            session.shutdown()
+        self.assertFalse((self.data / ".sort-tmp").exists())
+
+
+def json_command(directory: Path, *args: str) -> list[str]:
+    return [str(EXE), "--data-dir", str(directory), *args]
+
+
+class JsonSession:
+    """Minimal JSONL client mirroring the official checker's request pattern."""
+
+    def __init__(self, directory: Path, *args: str, preexec_fn=None):
+        self.process = subprocess.Popen(
+            json_command(directory, *args), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, encoding="utf-8", preexec_fn=preexec_fn)
+        self.sequence = 0
+        ready = self.process.stdout.readline().rstrip("\r\n")
+        if ready != '{"type":"ready"}':
+            raise AssertionError(f"unexpected ready line: {ready!r}")
+
+    def raw(self, payload: dict) -> dict:
+        self.process.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        self.process.stdin.flush()
+        line = self.process.stdout.readline()
+        if not line:
+            raise AssertionError(f"early EOF, exit={self.process.poll()}")
+        try:
+            response = json.loads(line)
+        except json.JSONDecodeError as error:
+            raise AssertionError(f"invalid JSON response: {line[:240]!r}") from error
+        if not isinstance(response, dict):
+            raise AssertionError("response must be an object")
+        return response
+
+    def execute(self, sql: str, mode: str = "exact", ident=None) -> dict:
+        if ident is None:
+            self.sequence += 1
+            ident = self.sequence
+        response = self.raw({"id": ident, "op": "execute", "sql": sql, "search_mode": mode})
+        if type(response.get("id")) is not type(ident) or response["id"] != ident:
+            raise AssertionError(f"id mismatch: {response.get('id')!r} != {ident!r}")
+        if type(response.get("ok")) is not bool:
+            raise AssertionError("ok must be a JSON boolean")
+        return response
+
+    def shutdown(self) -> dict:
+        self.sequence += 1
+        response = self.raw({"id": self.sequence, "op": "shutdown"})
+        if response != {"id": self.sequence, "ok": True}:
+            raise AssertionError(f"unexpected shutdown response: {response!r}")
+        self.process.stdin.close()
+        self.process.wait(timeout=TIMEOUT)
+        extra = self.process.stdout.read()
+        stderr = self.process.stderr.read()
+        self.process.stdout.close()
+        self.process.stderr.close()
+        if extra or self.process.returncode != 0 or stderr:
+            raise AssertionError(f"exit={self.process.returncode} extra={extra!r} stderr={stderr!r}")
+        return response
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        if self.process.poll() is None:
+            self.process.kill()
+            self.process.wait(timeout=TIMEOUT)
+        for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
+            if not stream.closed:
+                stream.close()
+        return False
 
 
 if __name__ == "__main__":

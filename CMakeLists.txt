@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 project(MiniVectorDB LANGUAGES CXX)
-add_executable(minivectordb src/main.cpp src/sql.cpp src/storage.cpp)
+add_executable(minivectordb src/main.cpp src/sql.cpp src/storage.cpp src/protocol.cpp)
 target_compile_features(minivectordb PRIVATE cxx_std_17)
 set_target_properties(minivectordb PROPERTIES CXX_EXTENSIONS OFF)
 if(MSVC)

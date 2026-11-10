@@ -1,13 +1,22 @@
 #include "sql.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
 #include <limits>
+#include <memory>
 #include <ostream>
 #include <set>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace mvd {
@@ -286,9 +295,376 @@ struct ResultRow {
     std::vector<Value> keys;
 };
 
+// ---------------------------------------------------------------------------
+// Bounded-memory ORDER BY without LIMIT.
+//
+// Sorts in memory while the buffered rows fit in a small budget. Larger
+// results are sorted in runs and written to a private directory below the
+// database directory, then merged back with a bounded number of open files.
+// Every run and merge pass uses the same comparator as the in-memory path, so
+// the emitted sequence is identical to one full std::sort.
+// ---------------------------------------------------------------------------
+
+constexpr std::size_t sort_run_budget = 1024 * 1024;
+constexpr std::size_t sort_merge_fan_in = 8;
+constexpr std::size_t sort_write_buffer = 256 * 1024;
+
+void sort_put32(std::string& b, std::uint32_t v) {
+    for (unsigned i = 0; i < 32; i += 8) b.push_back(static_cast<char>(v >> i));
+}
+
+void sort_put64(std::string& b, std::uint64_t v) {
+    for (unsigned i = 0; i < 64; i += 8) b.push_back(static_cast<char>(v >> i));
+}
+
+std::string unique_token() {
+    static std::atomic<unsigned long long> counter{0};
+    const auto ticks = std::chrono::steady_clock::now().time_since_epoch().count();
+    return "q" + std::to_string(ticks) + "-" + std::to_string(counter.fetch_add(1));
+}
+
+std::size_t sort_value_bytes(const Value& v) {
+    if (const auto* s = std::get_if<std::string>(&v)) return s->size() + 64;
+    if (const auto* vec = std::get_if<Vector>(&v)) return vec->size() * sizeof(float) + 64;
+    return 64;
+}
+
+std::size_t sort_row_bytes(const ResultRow& row) {
+    std::size_t bytes = 128;
+    for (const auto& v : row.values) bytes += sort_value_bytes(v);
+    for (const auto& v : row.keys) bytes += sort_value_bytes(v);
+    return bytes;
+}
+
+void sort_encode_value(std::string& b, const Value& v) {
+    switch (v.index()) {
+    case 0:
+        b.push_back(1);
+        sort_put64(b, static_cast<std::uint64_t>(std::get<std::int64_t>(v)));
+        break;
+    case 1: {
+        const auto& s = std::get<std::string>(v);
+        b.push_back(2);
+        sort_put32(b, static_cast<std::uint32_t>(s.size()));
+        b += s;
+        break;
+    }
+    case 2: {
+        const auto& vec = std::get<Vector>(v);
+        b.push_back(3);
+        sort_put32(b, static_cast<std::uint32_t>(vec.size()));
+        for (const float f : vec) {
+            std::uint32_t bits;
+            std::memcpy(&bits, &f, sizeof bits);
+            sort_put32(b, bits);
+        }
+        break;
+    }
+    default: {
+        std::uint64_t bits;
+        const double d = std::get<double>(v);
+        std::memcpy(&bits, &d, sizeof bits);
+        b.push_back(4);
+        sort_put64(b, bits);
+        break;
+    }
+    }
+}
+
+class SortReader {
+public:
+    explicit SortReader(std::string_view data) : data_(data) {}
+
+    unsigned char byte() {
+        require(1);
+        return static_cast<unsigned char>(data_[offset_++]);
+    }
+    std::uint32_t u32() {
+        std::uint32_t v = 0;
+        for (unsigned i = 0; i < 32; i += 8) v |= std::uint32_t(byte()) << i;
+        return v;
+    }
+    std::uint64_t u64() {
+        std::uint64_t v = 0;
+        for (unsigned i = 0; i < 64; i += 8) v |= std::uint64_t(byte()) << i;
+        return v;
+    }
+    std::string str() {
+        const auto n = u32();
+        require(n);
+        std::string s(data_.substr(offset_, n));
+        offset_ += n;
+        return s;
+    }
+    Vector vec() {
+        const auto n = u32();
+        require(std::size_t(n) * sizeof(float));
+        Vector v(n);
+        for (auto& x : v) {
+            const auto bits = u32();
+            std::memcpy(&x, &bits, sizeof x);
+        }
+        return v;
+    }
+    Value value() {
+        switch (byte()) {
+        case 1: return static_cast<std::int64_t>(u64());
+        case 2: return str();
+        case 3: return vec();
+        case 4: {
+            const auto bits = u64();
+            double d;
+            std::memcpy(&d, &bits, sizeof d);
+            return d;
+        }
+        default: throw SqlError("IO", "corrupt sort spill record");
+        }
+    }
+    void finish() const {
+        if (offset_ != data_.size()) throw SqlError("IO", "corrupt sort spill record");
+    }
+
+private:
+    void require(std::size_t n) const {
+        if (n > data_.size() - offset_) throw SqlError("IO", "corrupt sort spill record");
+    }
+    std::string_view data_;
+    std::size_t offset_ = 0;
+};
+
+std::string sort_encode_row(const ResultRow& row) {
+    std::string b;
+    sort_put64(b, static_cast<std::uint64_t>(row.primary));
+    sort_put32(b, static_cast<std::uint32_t>(row.values.size()));
+    for (const auto& v : row.values) sort_encode_value(b, v);
+    sort_put32(b, static_cast<std::uint32_t>(row.keys.size()));
+    for (const auto& v : row.keys) sort_encode_value(b, v);
+    return b;
+}
+
+ResultRow sort_decode_row(std::string_view data) {
+    SortReader r(data);
+    ResultRow row;
+    row.primary = static_cast<std::int64_t>(r.u64());
+    const auto values = r.u32();
+    row.values.reserve(values);
+    for (std::uint32_t i = 0; i < values; ++i) row.values.push_back(r.value());
+    const auto keys = r.u32();
+    row.keys.reserve(keys);
+    for (std::uint32_t i = 0; i < keys; ++i) row.keys.push_back(r.value());
+    r.finish();
+    return row;
+}
+
+class SortWriter {
+public:
+    explicit SortWriter(const std::filesystem::path& path) : out_(path, std::ios::binary | std::ios::trunc) {
+        if (!out_) throw SqlError("IO", "cannot create sort spill file");
+    }
+    void row(const ResultRow& r) {
+        const auto record = sort_encode_row(r);
+        sort_put32(buffer_, static_cast<std::uint32_t>(record.size()));
+        buffer_ += record;
+        if (buffer_.size() >= sort_write_buffer) flush();
+    }
+    void finish() {
+        flush();
+        out_.flush();
+        if (!out_) throw SqlError("IO", "cannot write sort spill file");
+    }
+
+private:
+    void flush() {
+        if (buffer_.empty()) return;
+        out_.write(buffer_.data(), static_cast<std::streamsize>(buffer_.size()));
+        buffer_.clear();
+        if (!out_) throw SqlError("IO", "cannot write sort spill file");
+    }
+    std::ofstream out_;
+    std::string buffer_;
+};
+
+class SortRunReader {
+public:
+    explicit SortRunReader(const std::filesystem::path& path) : in_(path, std::ios::binary) {
+        if (!in_) throw SqlError("IO", "cannot open sort spill file");
+    }
+    bool next(ResultRow& row) {
+        char header[4];
+        in_.read(header, 4);
+        const auto got = in_.gcount();
+        if (got == 0 && in_.eof()) return false;
+        if (got != 4) throw SqlError("IO", "corrupt sort spill file");
+        std::uint32_t length = 0;
+        for (unsigned i = 0; i < 32; i += 8) length |= std::uint32_t(static_cast<unsigned char>(header[i / 8])) << i;
+        std::string record(length, '\0');
+        in_.read(record.data(), static_cast<std::streamsize>(length));
+        if (static_cast<std::uint32_t>(in_.gcount()) != length) throw SqlError("IO", "corrupt sort spill file");
+        row = sort_decode_row(record);
+        return true;
+    }
+
+private:
+    std::ifstream in_;
+};
+
+class RowSorter {
+public:
+    using Compare = std::function<bool(const ResultRow&, const ResultRow&)>;
+
+    RowSorter(std::filesystem::path base, Compare better) : base_(std::move(base)), better_(std::move(better)) {}
+    ~RowSorter() { cleanup(); }
+    RowSorter(const RowSorter&) = delete;
+    RowSorter& operator=(const RowSorter&) = delete;
+
+    void add(ResultRow&& row) {
+        bytes_ += sort_row_bytes(row);
+        rows_.push_back(std::move(row));
+        if (bytes_ >= sort_run_budget) spill();
+    }
+
+    // Everything that can produce intermediate merge output happens here, so a
+    // failure still leaves the response boundary intact: the caller has not sent
+    // RESULT yet, and the statement answers with a single ERROR.
+    void prepare() {
+        if (active_.empty()) {
+            std::sort(rows_.begin(), rows_.end(), better_);
+            return;
+        }
+        if (!rows_.empty()) spill();
+        while (active_.size() > sort_merge_fan_in) {
+            std::vector<std::filesystem::path> merged;
+            merged.reserve((active_.size() + sort_merge_fan_in - 1) / sort_merge_fan_in);
+            for (std::size_t start = 0; start < active_.size(); start += sort_merge_fan_in) {
+                const auto stop = std::min(start + sort_merge_fan_in, active_.size());
+                std::vector<std::filesystem::path> group(active_.begin() + start, active_.begin() + stop);
+                if (group.size() == 1) {
+                    merged.push_back(std::move(group.front()));
+                    continue;
+                }
+                const auto output = new_run_path();
+                {
+                    SortWriter writer(output);
+                    merge_runs(group, [&](const ResultRow& row) { writer.row(row); });
+                    writer.finish();
+                }   // output flushed and closed before its inputs are released
+                for (const auto& input : group) release(input);
+                merged.push_back(output);
+            }
+            active_ = std::move(merged);
+        }
+    }
+
+    // Streams the final result through the caller's sink. Only the bounded set
+    // of prepared runs is merged here, so no complete result is written to disk.
+    void emit(const std::function<void(const ResultRow&)>& sink) {
+        if (active_.empty()) {
+            for (const auto& row : rows_) sink(row);
+            rows_.clear();
+            return;
+        }
+        merge_runs(active_, [&](const ResultRow& row) { sink(row); });
+    }
+
+private:
+    void ensure_directory() {
+        if (!directory_.empty()) return;
+        const auto parent = base_ / ".sort-tmp";
+        std::error_code ignored;
+        std::filesystem::create_directories(parent, ignored);
+        for (unsigned attempt = 0; attempt < 16; ++attempt) {
+            const auto candidate = parent / unique_token();
+            if (std::filesystem::create_directories(candidate, ignored)) {
+                directory_ = candidate;
+                return;
+            }
+        }
+        throw SqlError("IO", "cannot create sort temporary directory");
+    }
+
+    std::filesystem::path new_run_path() {
+        ensure_directory();
+        const auto path = directory_ / ("run-" + std::to_string(++sequence_) + ".tmp");
+        owned_.push_back(path);
+        return path;
+    }
+
+    // Drops a consumed input segment once its group output is complete and
+    // closed. Only files owned by this query are touched; if the removal fails
+    // the query-level cleanup retries it.
+    void release(const std::filesystem::path& path) {
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+        const auto it = std::find(owned_.begin(), owned_.end(), path);
+        if (it != owned_.end()) owned_.erase(it);
+    }
+
+    void spill() {
+        std::sort(rows_.begin(), rows_.end(), better_);
+        const auto path = new_run_path();
+        SortWriter writer(path);
+        for (const auto& row : rows_) writer.row(row);
+        writer.finish();
+        active_.push_back(path);
+        rows_.clear();
+        bytes_ = 0;
+    }
+
+    template<class Emit>
+    void merge_runs(const std::vector<std::filesystem::path>& runs, Emit emit) {
+        std::vector<std::unique_ptr<SortRunReader>> readers;
+        std::vector<ResultRow> current;
+        readers.reserve(runs.size());
+        current.reserve(runs.size());
+        for (const auto& run : runs) {
+            auto reader = std::make_unique<SortRunReader>(run);
+            current.emplace_back();
+            if (reader->next(current.back())) {
+                readers.push_back(std::move(reader));
+            } else {
+                current.pop_back();
+            }
+        }
+        // std::make_heap keeps the greatest element per comparator on top, so
+        // invert the row order to get the smallest remaining row at the front.
+        const auto less = [&](std::size_t a, std::size_t b) { return better_(current[b], current[a]); };
+        std::vector<std::size_t> heap(readers.size());
+        for (std::size_t i = 0; i < heap.size(); ++i) heap[i] = i;
+        std::make_heap(heap.begin(), heap.end(), less);
+        while (!heap.empty()) {
+            std::pop_heap(heap.begin(), heap.end(), less);
+            const auto index = heap.back();
+            heap.pop_back();
+            emit(current[index]);
+            if (readers[index]->next(current[index])) {
+                heap.push_back(index);
+                std::push_heap(heap.begin(), heap.end(), less);
+            }
+        }
+    }
+
+    void cleanup() noexcept {
+        std::error_code ignored;
+        for (const auto& path : owned_) std::filesystem::remove(path, ignored);
+        if (!directory_.empty()) {
+            std::filesystem::remove(directory_, ignored);
+            std::filesystem::remove(base_ / ".sort-tmp", ignored);
+        }
+    }
+
+    std::filesystem::path base_;
+    Compare better_;
+    std::vector<ResultRow> rows_;
+    std::size_t bytes_ = 0;
+    std::vector<std::filesystem::path> active_;
+    std::vector<std::filesystem::path> owned_;
+    std::filesystem::path directory_;
+    unsigned sequence_ = 0;
+};
+
 class Parser {
 public:
-    Parser(std::string_view sql, Database& db, std::ostream& out, bool approximate)
+    Parser(std::string_view sql, Database& db, ResultSink& out, bool approximate)
         : lexer_(sql), token_(lexer_.next()), db_(db), out_(out), approximate_(approximate) {}
 
     void run() {
@@ -299,9 +675,9 @@ public:
         else if (accept_word("update")) update();
         else if (accept_word("delete")) erase();
         else if (accept_word("select")) select();
-        else if (accept_word("begin")) { end(); db_.begin(); ok(0); }
-        else if (accept_word("commit")) { end(); db_.commit(); ok(0); }
-        else if (accept_word("rollback")) { end(); db_.rollback(); ok(0); }
+        else if (accept_word("begin")) { end(); db_.begin(); done(); }
+        else if (accept_word("commit")) { end(); db_.commit(); done(); }
+        else if (accept_word("rollback")) { end(); db_.rollback(); done(); }
         else throw SqlError("UNSUPPORTED", "unsupported SQL statement");
     }
 
@@ -352,7 +728,8 @@ private:
         if (token_.type != TokenType::End) syntax("unexpected tokens after statement");
     }
 
-    void ok(std::uint64_t n) { out_ << "OK\t" << n << '\n'; }
+    void changed(std::uint64_t n) { out_.changed(n); }
+    void done() { out_.done(); }
 
     static Vector vector_tokens(Lexer& lexer) {
         auto t = lexer.next();
@@ -423,7 +800,7 @@ private:
             require_symbol(")");
             end();
             db_.create_index(table, idx, db_.schema(table).column(col));
-            ok(0);
+            done();
             return;
         }
         require_word("table");
@@ -460,7 +837,7 @@ private:
         if (schema.columns[schema.primary].kind != Kind::Bigint)
             throw SqlError("SCHEMA", "primary key must be BIGINT");
         db_.create(std::move(schema));
-        ok(0);
+        done();
     }
 
     void insert() {
@@ -494,7 +871,7 @@ private:
             rows.push_back(std::move(row));
         } while (accept_symbol(","));
         end();
-        ok(db_.insert(table, std::move(rows)));
+        changed(db_.insert(table, std::move(rows)));
     }
 
     void parse_filter(const Schema& s, std::vector<Filter>& filters, unsigned depth) {
@@ -538,7 +915,7 @@ private:
         } while (accept_symbol(","));
         const auto filters = where(s);
         end();
-        ok(db_.update(table, [&](const Row& row) { return matches(filters, row); }, assignments));
+        changed(db_.update(table, [&](const Row& row) { return matches(filters, row); }, assignments));
     }
 
     void erase() {
@@ -546,7 +923,7 @@ private:
         const auto table = name();
         const auto filters = where(db_.schema(table));
         end();
-        ok(db_.erase(table, [&](const Row& row) { return matches(filters, row); }));
+        changed(db_.erase(table, [&](const Row& row) { return matches(filters, row); }));
     }
 
     RawExpr expression(bool projection) {
@@ -591,16 +968,13 @@ private:
     }
 
     void result_header(const std::vector<Expr>& projection) {
-        out_ << "RESULT";
-        for (const auto& e : projection) out_ << '\t' << escape_field(e.label);
-        out_ << '\n';
+        std::vector<std::string> names;
+        names.reserve(projection.size());
+        for (const auto& e : projection) names.push_back(e.label);
+        out_.columns(names);
     }
 
-    void result_row(const Row& row) {
-        out_ << "ROW";
-        for (const auto& v : row) out_ << '\t' << display(v);
-        out_ << '\n';
-    }
+    void result_row(const Row& row) { out_.row(row); }
 
     void select() {
         std::vector<RawExpr> raw;
@@ -638,6 +1012,8 @@ private:
         const bool stream = order.empty() || (order.size() == 1 && !order[0].descending
             && !order[0].expr.query && order[0].expr.column == s.primary);
         std::vector<ResultRow> sorted;
+        std::unique_ptr<RowSorter> sorter;
+        if (!stream && !limit) sorter = std::make_unique<RowSorter>(db_.directory(), better);
         if (stream) result_header(projection);
         if (!limit || *limit != 0) {
             const auto consume = [&](Row&& row) {
@@ -654,7 +1030,8 @@ private:
                     result.keys.push_back(key.projected ? result.values[*key.projected] : evaluate(key.expr, row));
                 }
                 if (!limit) {
-                    sorted.push_back(std::move(result));
+                    if (sorter) sorter->add(std::move(result));
+                    else sorted.push_back(std::move(result));
                 } else if (sorted.size() < *limit) {
                     sorted.push_back(std::move(result));
                     std::push_heap(sorted.begin(), sorted.end(), better);
@@ -673,28 +1050,65 @@ private:
                 db_.scan(s, consume);
             }
         }
-        if (!stream) {
+        if (sorter) {
+            // Prepare (including intermediate merges) before the result header
+            // is sent, so a spill failure cannot follow a RESULT line.
+            sorter->prepare();
+            result_header(projection);
+            sorter->emit([&](const ResultRow& row) {
+                result_row(row.values);
+                ++emitted;
+            });
+        } else if (!stream) {
             std::sort(sorted.begin(), sorted.end(), better);
             result_header(projection);
             for (const auto& row : sorted) result_row(row.values);
             emitted = sorted.size();
         }
-        out_ << "END\t" << emitted << '\n';
+        out_.end(emitted);
     }
 
     Lexer lexer_;
     Token token_;
     Database& db_;
-    std::ostream& out_;
+    ResultSink& out_;
     bool approximate_;
 };
 
 } // namespace
 
-SqlSession::SqlSession(Database& database, std::ostream& output, bool approximate)
-    : database_(database), output_(output), approximate_(approximate) {}
+class TextSink final : public ResultSink {
+public:
+    explicit TextSink(std::ostream& output) : output_(output) {}
 
-void SqlSession::execute(const std::string& sql) { Parser(sql, database_, output_, approximate_).run(); }
+    void columns(const std::vector<std::string>& names) override {
+        output_ << "RESULT";
+        for (const auto& name : names) output_ << '\t' << escape_field(name);
+        output_ << '\n';
+    }
+
+    void row(const Row& values) override {
+        output_ << "ROW";
+        for (const auto& value : values) output_ << '\t' << display(value);
+        output_ << '\n';
+    }
+
+    void end(std::uint64_t rows) override { output_ << "END\t" << rows << '\n'; }
+    void changed(std::uint64_t rows) override { output_ << "OK\t" << rows << '\n'; }
+    void done() override { output_ << "OK\t0\n"; }
+
+private:
+    std::ostream& output_;
+};
+
+std::unique_ptr<ResultSink> make_text_sink(std::ostream& output) {
+    return std::make_unique<TextSink>(output);
+}
+
+SqlSession::SqlSession(Database& database, ResultSink& sink, bool approximate)
+    : database_(database), sink_(sink), approximate_(approximate) {}
+
+void SqlSession::execute(const std::string& sql) { Parser(sql, database_, sink_, approximate_).run(); }
 
 bool sql_has_content(const std::string& sql) { return Lexer(sql).next().type != TokenType::End; }
 

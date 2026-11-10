@@ -125,6 +125,7 @@ public:
         fd_ = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
 #endif
         if (fd_ < 0) io_error("open journal");
+        directory_ = dir;
         try {
             end_ = std::filesystem::file_size(path);
 #ifndef _WIN32
@@ -151,6 +152,7 @@ public:
     Journal& operator=(const Journal&) = delete;
 
     std::uint64_t end() const { return end_; }
+    const std::filesystem::path& directory() const { return directory_; }
 
     Location append(Record type, const std::string& payload) {
         if (payload.size() > max_frame) throw SqlError("TOO_LARGE", "record exceeds the journal limit");
@@ -212,6 +214,7 @@ public:
     }
 
     void sync() {
+        if (fd_ < 0) return;
         flush();
         int rc;
         do {
@@ -222,6 +225,15 @@ public:
 #endif
         } while (rc < 0 && errno == EINTR);
         if (rc < 0) io_error("sync journal");
+    }
+
+    // Flushes pending frames, fsyncs the journal, and closes the descriptor.
+    // Called before the shutdown response so committed state is durable and no
+    // file handle outlives the acknowledgement.
+    void shutdown() {
+        if (fd_ < 0) return;
+        sync();
+        close_fd();
     }
 
 private:
@@ -243,15 +255,18 @@ private:
     }
 
     void close_fd() noexcept {
+        if (fd_ < 0) return;
 #ifdef _WIN32
         _close(fd_);
 #else
         ::close(fd_);
 #endif
+        fd_ = -1;
     }
 
     int fd_ = -1;
     std::uint64_t end_ = 0;
+    std::filesystem::path directory_;
     std::string pending_;
 };
 
@@ -630,6 +645,8 @@ std::uint64_t Database::erase(const std::string& name, const Predicate& predicat
 
 void Database::scan(const Schema& s, const Visitor& visit) { impl_->scan(s, visit); }
 
+const std::filesystem::path& Database::directory() const { return impl_->journal.directory(); }
+
 bool Database::scan_vector_index(const Schema& s, std::size_t column, const Vector& query, std::size_t limit,
                                  bool approximate, bool filtered, const Predicate& filter,
                                  const Visitor& visit) {
@@ -663,6 +680,7 @@ void Database::rollback() {
 
 void Database::close() {
     if (impl_->begin_offset) rollback();
+    impl_->journal.shutdown();
 }
 
 } // namespace mvd
