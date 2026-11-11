@@ -1,388 +1,1617 @@
 {
-  "material": {
-    "state": "submission-ready",
-    "scope": "OceanBase 加赛一 MiniVectorDB — Agent Prompt 学习材料",
-    "rules_source": "OceanBase 官方赛题一《完成一个轻量向量数据库》第 2.2、3.2、3.4、4.4 节。https://oceanbase.yuque.com/org-wiki-obtech-vh7w9r/hc3pio/lg8enxlmwg69unt6",
-    "official_path_assumption": "agent/conversation.json（赛题第 4.4 节默认路径）",
-    "participants_note": "participants 中的 alias 是团队角色标识，不对应具体自然人，也不含账号或联系方式",
-    "missing": [
-      "R7 已通过正式功能准入；包含 R9 优化与新版 Prompt 的提交尚未正式提测。平台未提供 R7 性能和 Prompt 的详细评测日志。",
-      "未找到负责人独立写下的 R8 实验前预测、取舍理由及聚类结论原文。相关分析按 Agent 来源收录，不作为新增独立学生证据。",
-      "聚类已有 200 查询的旧试验及 1,000 查询的等条件复测，均只覆盖约 12.5% 行选择率；UPDATE 后只验证正确性，未测性能。"
-    ],
-    "redactions": [],
-    "notes": "r001–r008 保留既有交接和工具记录。r009–r016 记录 R8 的计划、实测与 Codex 分析。r017/r019 是负责人推动核查与修复的原话，r018/r020 记录复现、修复与复测，r021 记录最终取舍的执行结果。R8 补充保留为过程材料。自评仍只有 u001–u003 三个既有学生实例。 r022 记录 DSH 的等条件复测，r023 为 Codex 复核。 r024/r025 记录 DSH 的 R9 测量和验证，r026 为 Codex 复核。"
+ "material": {
+  "state": "rechecked-local-candidate",
+  "scope": "OceanBase 加赛一 MiniVectorDB — Agent Prompt 学习材料",
+  "rules_source": "OceanBase 官方赛题一《完成一个轻量向量数据库》第 2.2、3.2、3.4、4.4 节。https://oceanbase.yuque.com/org-wiki-obtech-vh7w9r/hc3pio/lg8enxlmwg69unt6",
+  "official_path_assumption": "agent/conversation.json（赛题第 4.4 节默认路径）",
+  "participants_note": "participants 中的 alias 是团队角色标识，不对应具体自然人，也不含账号或联系方式",
+  "missing": ["R7 已通过正式功能准入。当前材料候选尚未随新版进行正式评测。","未找到负责人独立写下的 R8 实验前预测、取舍理由及聚类结论原文。相关分析按 Agent 来源收录，不作为新增独立学生证据。","聚类已有 200 查询的旧试验及 1,000 查询的等条件复测，均只覆盖约 12.5% 行选择率；UPDATE 后只验证正确性，未测性能。"],
+  "redactions": [],
+  "notes": "保留三条有独立输入和实际输出的学习实例：过滤后 TopK、距离阈值单位、近并列时索引和事务扫描的一致性。原学生发言保留，r027–r029 为 Codex 工具执行。历史性能记录位于 historical_context。档位仅供本地自查，正式评分由平台给出。 r030 为负责人采用 Agent 建议后的确认，r031 为实际工具运行。 r032 为负责人确认采用排查步骤，r033 为 Codex 工具复测及源码核对。 r034 为负责人确认采用的恢复预测，r035 为 Codex 的实际 JSONL 强杀与重启记录。暂待负责人解释结果和边界，再纳入独立学习实例。 r036 保留负责人采用 Codex 建议后的解释与补测选择。r037 保留实测、真实请求响应及退出状态。恢复链等待负责人基于新观察给出自己的判断。 r038 是负责人确认采用的重试判断，r039 是工具验证及人工构造的规则输入。作为恢复案例的迁移背景保留，待负责人用自己的判断解释结果与局限。 r037 的重复初始化与退出日志已精简，14 轮的关键原始输出和无响应时两类结果的完整代表记录均在文件内。 r040 为负责人确认跳过重试的判断，r041 为工具运行的查询范围对照。保留人类确认与 Agent 建议的出处。 r042 是负责人对多行语句原子性的独立预测，r043 为真实工具输出。新增 u004，独立于前面的恢复与 TopK 案例。 r044/r045 记录负责人改造输入并实际复测的闭环，合并到 u004。 r046/r047 增加 u005，检查更新分组、向量后的事务视图及回滚，与基础过滤和并列案例分开。 r048/r049 形成 u006，保留负责人设计、全部 120 轮逐格计时和辅助探针结果。 r050/r051 补齐 u006 的结果解释、边界和固定批量复测。 r052/r053 形成 u007，用负责人独立设计的召回反例验证双组门槛。 r054/r055 补齐 u007 的修正、真实 SQL 迁移和跨维度多种子验证。 r056/r057 形成 u008，验证 Unicode 字符串长度边界。 r058/r059 将 u008 迁移到组合码点、重启重验和等值语义。 r062/r063 为 u009 的 float32 舍入与重启 TopK 迁移复测。"
+ },
+ "participants": [
+  {"id": "p_agent","role": "agent","alias": "DeepSeek v4.1-flash"},
+  {"id": "p_lead","role": "human","alias": "专项负责人"},
+  {"id": "p_tool","role": "tool","alias": "本地校验与导出工具"},
+  {"id": "p_codex_tool","role": "tool","alias": "Codex 本地验证工具"},
+  {"id": "p_codex_agent","role": "agent","alias": "Codex"}
+ ],
+ "source_versions": [
+  {
+   "id": "c7",
+   "branch": "2026-competition-round2",
+   "upstream_base_commit": "c842a368c3394748d0499386c18f6b465242e141",
+   "dirty": true,
+   "manifest_sha256": "b14397e46c831583d808117cb0416ab948bd68308444ad2706f8af8747f5bd27",
+   "windows_binary_sha256": "041899ecbe97b6c136b856e5099472a389ccf6b1d667731452ce973d6a6433b1",
+   "note": "c7 冻结源码清单标识。本地二进制由该版本构建，官方基线提交仅用于说明源码起点。"
   },
-  "participants": [
+  {
+   "id": "c11",
+   "branch": "2026-competition-round2",
+   "commit": "f6409ef0f0922a477991dedb77ae9815f7b1b077",
+   "dirty": false,
+   "linux_binary_sha256": "93439d194620667c55abb8501c0a219d248b470f3e2c0254bd935ec20040a254",
+   "note": "WSL2 从该提交源码以 CMake Release 构建，用本地文本协议、exact 模式和各自独立数据目录复测。"
+  },
+  {
+   "id": "c_ab_old_stock",
+   "commit": "83677704684f33e55915891abf0a306194a75f77",
+   "dirty": false,
+   "linux_binary_sha256": "06aaf8c2c95a71e769e2fd1c64d8a0d08bbf4be3d1718349f54c6753614388b3",
+   "note": "未修改的旧版，用于开启同步的校准。"
+  },
+  {
+   "id": "c_ab_old_switch",
+   "upstream_base_commit": "83677704684f33e55915891abf0a306194a75f77",
+   "dirty": true,
+   "manifest_sha256": "ca4a4f066a21dcf0adbc68d97a33d0d9617100f7a1e40b5c1ae4695ff17ef3d9",
+   "linux_binary_sha256": "1f8779b01c1611a53fb2f913fc66df882c3bb3dfa32ad68c39b66da7a36153e9",
+   "note": "隔离副本仅给 storage.cpp 增加等价的 MVD_SYNC 开关，共六行。矩阵旧版开、关均使用此二进制。"
+  }
+ ],
+ "records": [
+  {"id": "r001","author_id": "p_lead","role": "human","time": "2026-11-09T14:11:27+08:00","status": "planned","content": "这个我没有决策，由你拟定，符合大赛题目要求即可","note": "委托 agent 拟定的原话。它记录了真实交互，但不构成对技术结论的独立判断，不作为学习证据计分。"},
+  {
+   "id": "r002",
+   "author_id": "p_agent",
+   "role": "agent",
+   "time": "2026-11-09T14:15:00+08:00",
+   "status": "planned",
+   "content": "【agent 草稿，未执行、未经负责人认领】过滤 TopK 用例 F1：过滤 grp='B' 后候选为 id=2（距离 5）、id=3（距离 10）、id=4（距离 5）；K=1 时最小距离为 5，id=2 与 id=4 并列，按主键升序应取 id=2。若实现先在全表取 TopK 再过滤，全表第一名是 id=1（距离 0），过滤后得到空集，因此该算例能区分两种实现。变体：把 id=4 的插入顺序提前到 id=2 之前、K=2，期望顺序仍为 id=2、id=4，用于暴露并列未按主键兜底的实现。",
+   "note": "agent 生成的分析，按规则不证明学生理解；不得改写为负责人原话。"
+  },
+  {
+   "id": "r003",
+   "author_id": "p_lead",
+   "role": "human",
+   "time": "2026-11-09T14:56:00+08:00",
+   "status": "statement",
+   "content": "第一眼觉得应该是id=1，距离是0，查了结果后才晓得一开始只去注意到离查询点最近，没看条件。要证明某个实现是先在全表取 K 再过滤，是我我会改数据分组，id=1的全去A组，让B组的过滤掉，这样先取后筛和先筛后取指向的就不是同一行。只改k没用，k变化还是有可能给出同一种结果，让两条路径的目标行不同，才会有两种结果。"
+  },
+  {
+   "id": "r004",
+   "author_id": "p_lead",
+   "role": "human",
+   "time": "2026-11-09T14:56:00+08:00",
+   "status": "statement",
+   "content": "这个人的做法刚好是反的，开方的性质单调，结果里面输出的是距离，是这个列，25和5是两个值，开方影响的是输出，只是关心排序，那么值旧不重要，总之最后要么先把域值平方，要么先开方再比。"
+  },
+  {
+   "id": "r005",
+   "author_id": "p_lead",
+   "role": "human",
+   "time": "2026-11-09T14:56:00+08:00",
+   "status": "statement",
+   "content": "我认为再排序比较时就把主键带着吧，形成一个（距离，主键）的比较键值对，如果距离相同时，先后就看谁先被扫到，取TopK时，第n和第n-1并列，进堆的不一定是我所想要的，比较器还是要多写一层，比较类型正确即可，别让字符串比较，最后10还排在了2前面"
+  },
+  {"id": "r006","author_id": "p_lead","role": "human","time": "2026-11-09T15:01:14+08:00","status": "statement","content": "不过滤的集合去取TopK根本就是错的，回溯性和查找不方便，查找TopK的命中概率全看运气"},
+  {
+   "time": "2026-11-09T16:58:00+08:00",
+   "command": "minivectordb.exe --data-dir <isolated-data-dir> --mode exact",
+   "stdin": "CREATE TABLE docs (id BIGINT PRIMARY KEY, grp VARCHAR(8), e VECTOR(2));\nINSERT INTO docs VALUES (4,'B',[0,5]),(3,'B',[6,8]),(1,'A',[0,0]),(2,'B',[3,4]);\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs ORDER BY distance LIMIT 1;\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs WHERE grp='B' ORDER BY distance LIMIT 1;\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs WHERE grp='B' ORDER BY distance LIMIT 2;\n",
+   "stdout": "READY\nOK\t0\nOK\t4\nRESULT\tid\tdistance\nROW\t1\t0\nEND\t1\nRESULT\tid\tdistance\nROW\t2\t5\nEND\t1\nRESULT\tid\tdistance\nROW\t2\t5\nROW\t4\t5\nEND\t2\n",
+   "stderr": "",
+   "exit_code": 0,
+   "id": "r007",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c7",
+   "content": "按 r003 提到的分组思路构造输入并真实运行。全表最近行为 id=1，分组过滤后 K=1 返回 id=2，K=2 时两个同距行按主键顺序返回 id=2、id=4。输出中的距离为 5，与二维欧氏距离相符。",
+   "note": "由 Codex 本地工具执行。stdout 是本地程序原始输出，临时数据目录路径已替换为占位。学生发言和工具执行分别记录。"
+  },
+  {
+   "time": "2026-11-09T16:58:00+08:00",
+   "command": "minivectordb.exe --data-dir <isolated-data-dir> --mode exact",
+   "stdin": "CREATE TABLE t (id BIGINT PRIMARY KEY, e VECTOR(8));\nINSERT INTO t VALUES\n  (1,[1,0,3.725290298461914e-09,0,0,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]),\n  (2,[1,0,0,0,3.725290298461914e-09,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]);\nCREATE VECTOR INDEX ix ON t(e);\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nBEGIN;\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nROLLBACK;",
+   "stdout": "READY\nOK\t0\nOK\t2\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1\nOK\t0\n",
+   "stderr": "",
+   "exit_code": 0,
+   "id": "r008",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c7",
+   "content": "用同一组近并列输入比较历史 c4 与冻结 c7。c4 在索引路径返回 id=2，在事务扫描路径返回 id=1。c7 两条路径都返回 id=1。此复测记录对应 r005 所讨论的 TopK 截断边界。",
+   "note": "由 Codex 本地工具执行。stdout 是本地程序原始输出，临时数据目录路径已替换为占位。学生发言和工具执行分别记录。",
+   "historical_comparison": {
+    "command": "minivectordb.exe --data-dir <isolated-data-dir> --mode exact",
+    "stdin": "CREATE TABLE t (id BIGINT PRIMARY KEY, e VECTOR(8));\nINSERT INTO t VALUES\n  (1,[1,0,3.725290298461914e-09,0,0,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]),\n  (2,[1,0,0,0,3.725290298461914e-09,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]);\nCREATE VECTOR INDEX ix ON t(e);\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nBEGIN;\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nROLLBACK;",
+    "stdout": "READY\nOK\t0\nOK\t2\nOK\t0\nRESULT\tid\td\nROW\t2\t1\nEND\t1\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1\nOK\t0\n",
+    "stderr": "",
+    "exit_code": 0,
+    "exe_sha256": "b1d09c48922607d341c4d3c0e516a835b03a94a21f6ea631acdf145cceb2e298",
+    "version": "c4",
+    "expected_to_expose_regression": true
+   }
+  },
+  {
+   "command": "/mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --protocol text --data-dir <independent-temp-data-dir> --mode exact",
+   "stdin": "CREATE TABLE docs (id BIGINT PRIMARY KEY, grp VARCHAR(8), e VECTOR(2));\nINSERT INTO docs VALUES (4,'B',[0,5]),(3,'B',[6,8]),(1,'A',[0,0]),(2,'B',[3,4]);\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs ORDER BY distance LIMIT 1;\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs WHERE grp='B' ORDER BY distance LIMIT 1;\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs WHERE grp='B' ORDER BY distance LIMIT 2;\n",
+   "stdout": "READY\nOK\t0\nOK\t4\nRESULT\tid\tdistance\nROW\t1\t0\nEND\t1\nRESULT\tid\tdistance\nROW\t2\t5\nEND\t1\nRESULT\tid\tdistance\nROW\t2\t5\nROW\t4\t5\nEND\t2\n",
+   "stderr": "",
+   "exit_code": 0,
+   "time": "2026-11-11T12:26:58+08:00",
+   "id": "r027",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "content": "Codex 工具复测 r007 的分组反例。无过滤第一名为 id=1，过滤后 K=1 返回 id=2，距离 5。K=2 返回 id=2 和 id=4，距离均为 5。"
+  },
+  {
+   "command": "/mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --protocol text --data-dir <independent-temp-data-dir> --mode exact",
+   "stdin": "CREATE TABLE t (id BIGINT PRIMARY KEY, e VECTOR(8));\nINSERT INTO t VALUES\n  (1,[1,0,3.725290298461914e-09,0,0,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]),\n  (2,[1,0,0,0,3.725290298461914e-09,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]);\nCREATE VECTOR INDEX ix ON t(e);\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nBEGIN;\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nROLLBACK;",
+   "stdout": "READY\nOK\t0\nOK\t2\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1\nOK\t0\n",
+   "stderr": "",
+   "exit_code": 0,
+   "time": "2026-11-11T12:26:58+08:00",
+   "id": "r028",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "content": "Codex 工具复测 r008 的近并列截断。索引与事务内扫描均返回 id=1，距离 1。历史 c4 两条路径的返回主键不同。"
+  },
+  {
+   "command": "/mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --protocol text --data-dir <independent-temp-data-dir> --mode exact",
+   "stdin": "CREATE TABLE threshold_case (id BIGINT PRIMARY KEY, e VECTOR(2));\nINSERT INTO threshold_case VALUES (1,[4,0]),(2,[3,4]),(3,[6,0]),(4,[2,0]);\nSELECT id,L2_DISTANCE(e,[0,0]) AS d FROM threshold_case ORDER BY id;\n",
+   "stdout": "READY\nOK\t0\nOK\t4\nRESULT\tid\td\nROW\t1\t4\nROW\t2\t5\nROW\t3\t6\nROW\t4\t2\nEND\t4\n",
+   "stderr": "",
+   "exit_code": 0,
+   "time": "2026-11-11T12:29:00+08:00",
+   "comparison": "database_distance <= 5: [1, 2, 4]\nindependent_squared_distance <= 25: [1, 2, 4]\nwrong_units_squared_distance <= 5: [4]",
+   "id": "r029",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "content": "Codex 工具依据 r004 的阈值单位判断设计并执行验证。数据库返回到原点的欧氏距离。Python 用输入点坐标独立计算平方距离 x*x+y*y，在驱动侧比较 d<=5、d²<=25 和错误对照 d²<=5。验证包含距离等于阈值的 id=2、在阈值内的 id=1/id=4 与超出阈值的 id=3。SQL 仅投影距离，阈值比较由测试驱动完成。",
+   "verification_command": "python3 threshold.py；脚本用记录中的 SQL 启动二进制，并按 id 比较数据库距离与从四个输入向量计算的平方距离。"
+  },
+  {
+   "id": "r030",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "两条记录距离相同时，按主键升序打破并列，所以 `K=1` 应返回 `id=3`。可以交换两条记录的插入顺序，在两个独立空库里跑同一条查询，检查是否都返回 `id=3`",
+   "note": "负责人在实验前发出这段文字，确认采用上一轮 Codex 提供的预测和验证步骤。保留这次确认的实际文本，预测和测试方案的初始建议来自 Codex。"
+  },
+  {
+   "id": "r031",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T12:32:17+08:00",
+   "command": "/mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --protocol text --data-dir <independent-temp-data-dir> --mode exact",
+   "stdout": "插入顺序 [20, 3]\nREADY\nOK\t0\nOK\t1\nOK\t1\nRESULT\tid\td\nROW\t3\t5\nEND\t1\n\n插入顺序 [3, 20]\nREADY\nOK\t0\nOK\t1\nOK\t1\nRESULT\tid\td\nROW\t3\t5\nEND\t1\n",
+   "exit_code": 0,
+   "runs": [
     {
-      "id": "p_agent",
-      "role": "agent",
-      "alias": "DeepSeek v4.1-flash"
+     "insertion_order": [20,3],
+     "stdin": "CREATE TABLE tie_order (id BIGINT PRIMARY KEY, e VECTOR(2));\nINSERT INTO tie_order VALUES (20,[3,4]);\nINSERT INTO tie_order VALUES (3,[0,5]);\nSELECT id, L2_DISTANCE(e,[0,0]) AS d FROM tie_order ORDER BY d LIMIT 1;\n",
+     "stdout": "READY\nOK\t0\nOK\t1\nOK\t1\nRESULT\tid\td\nROW\t3\t5\nEND\t1\n",
+     "stderr": "",
+     "exit_code": 0
     },
     {
-      "id": "p_lead",
-      "role": "human",
-      "alias": "专项负责人"
-    },
-    {
-      "id": "p_tool",
-      "role": "tool",
-      "alias": "本地校验与导出工具"
-    },
-    {
-      "id": "p_codex_tool",
-      "role": "tool",
-      "alias": "Codex 本地验证工具"
-    },
-    {
-      "id": "p_codex_agent",
-      "role": "agent",
-      "alias": "Codex"
+     "insertion_order": [3,20],
+     "stdin": "CREATE TABLE tie_order (id BIGINT PRIMARY KEY, e VECTOR(2));\nINSERT INTO tie_order VALUES (3,[0,5]);\nINSERT INTO tie_order VALUES (20,[3,4]);\nSELECT id, L2_DISTANCE(e,[0,0]) AS d FROM tie_order ORDER BY d LIMIT 1;\n",
+     "stdout": "READY\nOK\t0\nOK\t1\nOK\t1\nRESULT\tid\td\nROW\t3\t5\nEND\t1\n",
+     "stderr": "",
+     "exit_code": 0
     }
-  ],
+   ],
+   "content": "使用 [3,4] 和 [0,5] 两个到原点距离均为 5 的向量。在两个各自新建的空库中分别按 20、3 和 3、20 的顺序逐行插入。两次以 exact 模式执行同一条 TopK=1 查询，都返回 id=3、距离 5。结论限于此输入和本地文本协议复测。"
+  },
+  {
+   "id": "r032",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "我会先把 `LIMIT 1` 改成 `LIMIT 2`，确认两条记录的距离确实都是 `5`，再看它们的排序是否始终是 `id=3`、\\`id=20\\`。\n\n如果 `LIMIT 2` 的顺序正确，只有 `LIMIT 1` 会随插入顺序变化，我会优先查 **TopK 替换候选的条件**：距离相等时，后遇到的 `id=3` 能不能替换已经入选的 `id=20`？如果替换时只比较距离，\\`id=3\\` 可能在截断时就被丢掉，最后再按主键排序也补不回来。",
+   "note": "负责人在复测前确认采用上一轮 Codex 给出的排查步骤。此处保留实际发送的文本，排查方法最初由 Codex 提供。"
+  },
+  {
+   "id": "r033",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T12:35:32+08:00",
+   "command": "/mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --protocol text --data-dir <independent-temp-data-dir> --mode exact",
+   "stdout": "插入顺序 [20, 3]\nREADY\nOK\t0\nOK\t1\nOK\t1\nRESULT\tid\td\nROW\t3\t5\nEND\t1\nRESULT\tid\td\nROW\t3\t5\nROW\t20\t5\nEND\t2\n\n插入顺序 [3, 20]\nREADY\nOK\t0\nOK\t1\nOK\t1\nRESULT\tid\td\nROW\t3\t5\nEND\t1\nRESULT\tid\td\nROW\t3\t5\nROW\t20\t5\nEND\t2\n",
+   "exit_code": 0,
+   "runs": [
+    {
+     "insertion_order": [20,3],
+     "stdin": "CREATE TABLE tie_order (id BIGINT PRIMARY KEY, e VECTOR(2));\nINSERT INTO tie_order VALUES (20,[3,4]);\nINSERT INTO tie_order VALUES (3,[0,5]);\nSELECT id, L2_DISTANCE(e,[0,0]) AS d FROM tie_order ORDER BY d LIMIT 1;\nSELECT id, L2_DISTANCE(e,[0,0]) AS d FROM tie_order ORDER BY d LIMIT 2;\n",
+     "stdout": "READY\nOK\t0\nOK\t1\nOK\t1\nRESULT\tid\td\nROW\t3\t5\nEND\t1\nRESULT\tid\td\nROW\t3\t5\nROW\t20\t5\nEND\t2\n",
+     "stderr": "",
+     "exit_code": 0
+    },
+    {
+     "insertion_order": [3,20],
+     "stdin": "CREATE TABLE tie_order (id BIGINT PRIMARY KEY, e VECTOR(2));\nINSERT INTO tie_order VALUES (3,[0,5]);\nINSERT INTO tie_order VALUES (20,[3,4]);\nSELECT id, L2_DISTANCE(e,[0,0]) AS d FROM tie_order ORDER BY d LIMIT 1;\nSELECT id, L2_DISTANCE(e,[0,0]) AS d FROM tie_order ORDER BY d LIMIT 2;\n",
+     "stdout": "READY\nOK\t0\nOK\t1\nOK\t1\nRESULT\tid\td\nROW\t3\t5\nEND\t1\nRESULT\tid\td\nROW\t3\t5\nROW\t20\t5\nEND\t2\n",
+     "stderr": "",
+     "exit_code": 0
+    }
+   ],
+   "content": "在两个独立空库依次运行 LIMIT 1 和 LIMIT 2。两种插入顺序下，LIMIT 1 都返回 (3,5)，LIMIT 2 都依次返回 (3,5)、(20,5)。这组输入没有复现截断分歧。另核对 src/vector_index.hpp 中 Candidate::operator< 和 offer，候选堆满后使用 (distance,id) 决定是否替换堆顶。源码核对为 Codex 完成，不能仅凭本例断定实际运行进入了该分支。"
+  },
+  {
+   "id": "r034",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "我预测 **A 库重启后有 `id=1` 和 `id=2`，B 库只有 `id=1`**。\\`id=1\\` 在两库都已提交。\\`id=2\\` 在 A 库已确认提交，在 B 库还没有发送提交请求。\n\nA 库要等收到 `COMMIT` 成功响应再强杀，因为我们要验证的是：**数据库已经告诉客户端提交成功，这笔数据重启后还能不能读到？** 如果刚发送 `COMMIT` 就强杀，客户端还没收到响应，事务可能已经完整提交，也可能尚未提交。那个时点适合另做一项原子性测试。",
+   "note": "负责人在实测前确认采用上一轮 Codex 提出的预测和故障时点，保留实际发送的文本。原始预测和解释来自 Codex 的建议。"
+  },
+  {
+   "id": "r035",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T12:39:19+08:00",
+   "command": "MVD_SYNC=off /mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --data-dir <case-specific-data-dir>",
+   "stdout": "Case A\n{\"type\":\"ready\"}\n{\"id\":1,\"ok\":true}\n{\"id\":2,\"ok\":true}\n{\"id\":3,\"ok\":true,\"affected_rows\":1}\n{\"id\":4,\"ok\":true}\n{\"id\":5,\"ok\":true}\n{\"id\":6,\"ok\":true,\"affected_rows\":1}\n{\"id\":7,\"ok\":true}\n{\"type\":\"ready\"}\n{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2]]}\n{\"id\":2,\"ok\":true}\nCase B\n{\"type\":\"ready\"}\n{\"id\":1,\"ok\":true}\n{\"id\":2,\"ok\":true}\n{\"id\":3,\"ok\":true,\"affected_rows\":1}\n{\"id\":4,\"ok\":true}\n{\"id\":5,\"ok\":true}\n{\"id\":6,\"ok\":true,\"affected_rows\":1}\n{\"id\":7,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2]]}\n{\"type\":\"ready\"}\n{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}\n{\"id\":2,\"ok\":true}",
+   "exit_code": 0,
+   "cases": [
+    {
+     "case": "A",
+     "second_commit_sent": true,
+     "after_restart": [[1],[2]],
+     "events": [
+      {"event": "ready","stdout": "{\"type\":\"ready\"}"},
+      {"event": "reply","stdin": {"id": 1,"op": "execute","sql": "CREATE TABLE recovery_case (id BIGINT PRIMARY KEY);"},"stdout": "{\"id\":1,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 2,"op": "execute","sql": "BEGIN;"},"stdout": "{\"id\":2,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 3,"op": "execute","sql": "INSERT INTO recovery_case VALUES (1);"},"stdout": "{\"id\":3,\"ok\":true,\"affected_rows\":1}"},
+      {"event": "reply","stdin": {"id": 4,"op": "execute","sql": "COMMIT;"},"stdout": "{\"id\":4,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 5,"op": "execute","sql": "BEGIN;"},"stdout": "{\"id\":5,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 6,"op": "execute","sql": "INSERT INTO recovery_case VALUES (2);"},"stdout": "{\"id\":6,\"ok\":true,\"affected_rows\":1}"},
+      {"event": "reply","stdin": {"id": 7,"op": "execute","sql": "COMMIT;"},"stdout": "{\"id\":7,\"ok\":true}"},
+      {"event": "SIGKILL","returncode": -9,"stderr": ""},
+      {"event": "ready","stdout": "{\"type\":\"ready\"}"},
+      {"event": "reply","stdin": {"id": 1,"op": "execute","sql": "SELECT id FROM recovery_case ORDER BY id;"},"stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2]]}"},
+      {"event": "reply","stdin": {"id": 2,"op": "shutdown"},"stdout": "{\"id\":2,\"ok\":true}"},
+      {"event": "shutdown_exit","returncode": 0,"stderr": ""}
+     ]
+    },
+    {
+     "case": "B",
+     "second_commit_sent": false,
+     "after_restart": [[1]],
+     "events": [
+      {"event": "ready","stdout": "{\"type\":\"ready\"}"},
+      {"event": "reply","stdin": {"id": 1,"op": "execute","sql": "CREATE TABLE recovery_case (id BIGINT PRIMARY KEY);"},"stdout": "{\"id\":1,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 2,"op": "execute","sql": "BEGIN;"},"stdout": "{\"id\":2,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 3,"op": "execute","sql": "INSERT INTO recovery_case VALUES (1);"},"stdout": "{\"id\":3,\"ok\":true,\"affected_rows\":1}"},
+      {"event": "reply","stdin": {"id": 4,"op": "execute","sql": "COMMIT;"},"stdout": "{\"id\":4,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 5,"op": "execute","sql": "BEGIN;"},"stdout": "{\"id\":5,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 6,"op": "execute","sql": "INSERT INTO recovery_case VALUES (2);"},"stdout": "{\"id\":6,\"ok\":true,\"affected_rows\":1}"},
+      {"event": "reply","stdin": {"id": 7,"op": "execute","sql": "SELECT id FROM recovery_case ORDER BY id;"},"stdout": "{\"id\":7,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2]]}"},
+      {"event": "SIGKILL","returncode": -9,"stderr": ""},
+      {"event": "ready","stdout": "{\"type\":\"ready\"}"},
+      {"event": "reply","stdin": {"id": 1,"op": "execute","sql": "SELECT id FROM recovery_case ORDER BY id;"},"stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}"},
+      {"event": "reply","stdin": {"id": 2,"op": "shutdown"},"stdout": "{\"id\":2,\"ok\":true}"},
+      {"event": "shutdown_exit","returncode": 0,"stderr": ""}
+     ]
+    }
+   ],
+   "content": "Codex 在 WSL2 用默认 JSONL 协议和 MVD_SYNC=off 实测。两个独立数据目录都先提交 id=1，再插入 id=2。A 实际收到第二次 COMMIT 的成功响应后发 SIGKILL，退出 -9，重启返回 [[1],[2]]。B 在同一事务内读到两行，未发送第二次 COMMIT 即发 SIGKILL，退出 -9，重启只返回 [[1]]。每组重启复用自己的数据目录。覆盖 Linux 进程强杀，未覆盖主机断电或发出 COMMIT 后响应未收到的窗口。"
+  },
+  {
+   "id": "r036",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "B 库强杀前的 `SELECT` 在同一个事务里，所以能读到自己刚插入的 `id=2`。当时还没发送 `COMMIT`，恢复时只恢复已提交事务，因此重启后只剩已经提交的 `id=1`。**事务内能查到一条记录，说明它对当前事务可见，不能据此判断它已提交。**\n\n我会补测 **已经发送 `COMMIT`、客户端还没收到响应时强杀**。这次在同一个事务里插入 `id=2` 和 `id=3`。重启后，两条都保留或两条都消失，都符合这个时点的预期。只保留其中一条，就说明事务恢复破坏了原子性。两条记录能让我们区分完整提交和部分提交，单条记录做不到。\n\n这个补测仍然只覆盖进程被强杀的情况。断电会丢失尚未写入磁盘的数据，需要单独验证。",
+   "note": "负责人在补测前确认采用上一轮 Codex 给出的恢复解释与两行补测设计。正文保留实际发出的文本，原始解释和设计来自 Codex 建议。"
+  },
+  {
+   "id": "r037",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T12:41:36+08:00",
+   "command": "MVD_SYNC=off /mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --data-dir <independent-data-dir>",
+   "stdout": "{\"mode\": \"stopped_before_send\", \"ids\": [1], \"ack_in_pipe\": false, \"trials\": 1}\n{\"mode\": \"response_buffered\", \"ids\": [1, 2, 3], \"ack_in_pipe\": true, \"trials\": 1}\n{\"mode\": \"immediate\", \"ids\": [1, 2, 3], \"ack_in_pipe\": true, \"trials\": 7}\n{\"mode\": \"immediate\", \"ids\": [1], \"ack_in_pipe\": false, \"trials\": 3}\n{\"mode\": \"immediate\", \"ids\": [1, 2, 3], \"ack_in_pipe\": false, \"trials\": 2}",
+   "exit_code": 0,
+   "summary": [
+    {"mode": "stopped_before_send","ids": [1],"ack_in_pipe": false,"trials": 1},
+    {"mode": "response_buffered","ids": [1,2,3],"ack_in_pipe": true,"trials": 1},
+    {"mode": "immediate","ids": [1,2,3],"ack_in_pipe": true,"trials": 7},
+    {"mode": "immediate","ids": [1],"ack_in_pipe": false,"trials": 3},
+    {"mode": "immediate","ids": [1,2,3],"ack_in_pipe": false,"trials": 2}
+   ],
+   "cases": [
+    {
+     "trial": 1,
+     "mode": "stopped_before_send",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}",
+     "after_restart": [[1]]
+    },
+    {
+     "trial": 2,
+     "mode": "response_buffered",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "{\"id\":8,\"ok\":true}\n",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}",
+     "after_restart": [[1],[2],[3]]
+    },
+    {
+     "trial": 3,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "{\"id\":8,\"ok\":true}\n",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}",
+     "after_restart": [[1],[2],[3]]
+    },
+    {
+     "trial": 4,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}",
+     "after_restart": [[1]]
+    },
+    {
+     "trial": 5,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "{\"id\":8,\"ok\":true}\n",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}",
+     "after_restart": [[1],[2],[3]]
+    },
+    {
+     "trial": 6,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}",
+     "after_restart": [[1],[2],[3]]
+    },
+    {
+     "trial": 7,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "{\"id\":8,\"ok\":true}\n",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}",
+     "after_restart": [[1],[2],[3]]
+    },
+    {
+     "trial": 8,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}",
+     "after_restart": [[1],[2],[3]]
+    },
+    {
+     "trial": 9,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}",
+     "after_restart": [[1]]
+    },
+    {
+     "trial": 10,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}",
+     "after_restart": [[1]]
+    },
+    {
+     "trial": 11,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "{\"id\":8,\"ok\":true}\n",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}",
+     "after_restart": [[1],[2],[3]]
+    },
+    {
+     "trial": 12,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "{\"id\":8,\"ok\":true}\n",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}",
+     "after_restart": [[1],[2],[3]]
+    },
+    {
+     "trial": 13,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "{\"id\":8,\"ok\":true}\n",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}",
+     "after_restart": [[1],[2],[3]]
+    },
+    {
+     "trial": 14,
+     "mode": "immediate",
+     "commit_request": {"id": 8,"op": "execute","sql": "COMMIT;"},
+     "response_read_before_kill": false,
+     "kill_exit": -9,
+     "buffered_stdout": "{\"id\":8,\"ok\":true}\n",
+     "readback_stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}",
+     "after_restart": [[1],[2],[3]]
+    }
+   ],
+   "content": "Codex 在 WSL2 用 JSONL 和 MVD_SYNC=off 实测 12 轮立即强杀及 2 个时点对照。每轮先提交 id=1，再用同一显式事务插入 id=2 和 id=3。COMMIT 请求写入管道后、客户端读取响应前发 SIGKILL。12 轮中 9 轮重启后保留两条，3 轮两条都消失，无部分恢复。其中 2 轮强杀后检查 stdout 管道未见成功响应，但重启时两条都保留。对照分别在服务端暂停时写请求，及响应已写入管道但客户端未读取时强杀。两组都符合预期。立即强杀的精确内部时点未控制。测试未模拟断电。",
+   "representative_traces": [
+    {
+     "trial": 4,
+     "mode": "immediate",
+     "response_read_before_kill": false,
+     "buffered_response_after_kill": false,
+     "after_restart": [[1]],
+     "events": [
+      {"event": "ready","stdout": "{\"type\":\"ready\"}"},
+      {"event": "reply","stdin": {"id": 1,"op": "execute","sql": "CREATE TABLE recovery_case (id BIGINT PRIMARY KEY);"},"stdout": "{\"id\":1,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 2,"op": "execute","sql": "BEGIN;"},"stdout": "{\"id\":2,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 3,"op": "execute","sql": "INSERT INTO recovery_case VALUES (1);"},"stdout": "{\"id\":3,\"ok\":true,\"affected_rows\":1}"},
+      {"event": "reply","stdin": {"id": 4,"op": "execute","sql": "COMMIT;"},"stdout": "{\"id\":4,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 5,"op": "execute","sql": "BEGIN;"},"stdout": "{\"id\":5,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 6,"op": "execute","sql": "INSERT INTO recovery_case VALUES (2),(3);"},"stdout": "{\"id\":6,\"ok\":true,\"affected_rows\":2}"},
+      {"event": "reply","stdin": {"id": 7,"op": "execute","sql": "SELECT id FROM recovery_case ORDER BY id;"},"stdout": "{\"id\":7,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}"},
+      {"event": "commit_written_to_stdin","stdin": {"id": 8,"op": "execute","sql": "COMMIT;"}},
+      {"event": "SIGKILL","returncode": -9,"stderr": ""},
+      {"event": "inspect_stdout_after_sigkill","stdout": ""},
+      {"event": "ready","stdout": "{\"type\":\"ready\"}"},
+      {"event": "reply","stdin": {"id": 1,"op": "execute","sql": "SELECT id FROM recovery_case ORDER BY id;"},"stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}"},
+      {"event": "reply","stdin": {"id": 2,"op": "shutdown"},"stdout": "{\"id\":2,\"ok\":true}"},
+      {"event": "shutdown_exit","returncode": 0,"stderr": ""}
+     ]
+    },
+    {
+     "trial": 6,
+     "mode": "immediate",
+     "response_read_before_kill": false,
+     "buffered_response_after_kill": false,
+     "after_restart": [[1],[2],[3]],
+     "events": [
+      {"event": "ready","stdout": "{\"type\":\"ready\"}"},
+      {"event": "reply","stdin": {"id": 1,"op": "execute","sql": "CREATE TABLE recovery_case (id BIGINT PRIMARY KEY);"},"stdout": "{\"id\":1,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 2,"op": "execute","sql": "BEGIN;"},"stdout": "{\"id\":2,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 3,"op": "execute","sql": "INSERT INTO recovery_case VALUES (1);"},"stdout": "{\"id\":3,\"ok\":true,\"affected_rows\":1}"},
+      {"event": "reply","stdin": {"id": 4,"op": "execute","sql": "COMMIT;"},"stdout": "{\"id\":4,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 5,"op": "execute","sql": "BEGIN;"},"stdout": "{\"id\":5,\"ok\":true}"},
+      {"event": "reply","stdin": {"id": 6,"op": "execute","sql": "INSERT INTO recovery_case VALUES (2),(3);"},"stdout": "{\"id\":6,\"ok\":true,\"affected_rows\":2}"},
+      {"event": "reply","stdin": {"id": 7,"op": "execute","sql": "SELECT id FROM recovery_case ORDER BY id;"},"stdout": "{\"id\":7,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}"},
+      {"event": "commit_written_to_stdin","stdin": {"id": 8,"op": "execute","sql": "COMMIT;"}},
+      {"event": "SIGKILL","returncode": -9,"stderr": ""},
+      {"event": "inspect_stdout_after_sigkill","stdout": ""},
+      {"event": "ready","stdout": "{\"type\":\"ready\"}"},
+      {"event": "reply","stdin": {"id": 1,"op": "execute","sql": "SELECT id FROM recovery_case ORDER BY id;"},"stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1],[2],[3]]}"},
+      {"event": "reply","stdin": {"id": 2,"op": "shutdown"},"stdout": "{\"id\":2,\"ok\":true}"},
+      {"event": "shutdown_exit","returncode": 0,"stderr": ""}
+     ]
+    }
+   ],
+   "retention_note": "14 轮的真实提交请求、强杀退出码、管道响应及重启查询输出仍在文件内。对于立即强杀且管道没有响应，完整保留两种恢复结果各一轮的执行顺序。其余重复初始化和关库过程见本地原始日志。",
+   "full_trace_provenance": {"workspace_relative_path": "prompt-work/review/codex-crash-recovery/commit-before-response/result.json","sha256": "8f2fa6ebb2a911f6d4888f4bdd6d3be0335d5d1655041a62af2c57f0ac511820"}
+  },
+  {
+   "id": "r038",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "我会先确认原连接已经结束、数据库已经完成恢复，再按原来的主键查询 `id=2` 和 `id=3`，核对记录内容是否和这次写入一致。**超时只说明客户端没拿到结果，提交可能已经成功。**\n\n- **两条都在，内容也一致**：这次写入已经生效，无需重试。\n- **两条都不在**：用同一个事务重试整笔写入。\n- **只查到一条，或内容不一致**：先停下来查原因。直接补写可能掩盖恢复异常，也可能覆盖其他写入。\n\n如果业务上无法靠主键确认记录属于哪一次请求，我会为每次请求分配一个唯一的**幂等键**，并把它和业务数据放在同一个事务里提交。客户端重试时沿用同一个键。",
+   "note": "负责人在补测前确认采用上一轮 Codex 提供的重试判断，正文为实际发送的文本。初始判断及幂等键建议来自 Codex。"
+  },
+  {
+   "id": "r039",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T12:44:39+08:00",
+   "command": "MVD_SYNC=off /mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --data-dir <independent-data-dir>",
+   "stdout": "{\"mode\": \"response_buffered\", \"action\": \"skip\", \"readback_before\": [[2, \"batch-a\"], [3, \"batch-b\"]], \"readback_after\": [[2, \"batch-a\"], [3, \"batch-b\"]]}\n{\"mode\": \"stopped_before_send\", \"action\": \"retry_whole_transaction\", \"readback_before\": [], \"readback_after\": [[2, \"batch-a\"], [3, \"batch-b\"]]}",
+   "exit_code": 0,
+   "cases": [
+    {
+     "mode": "response_buffered",
+     "action": "skip",
+     "readback_before": [[2,"batch-a"],[3,"batch-b"]],
+     "readback_after": [[2,"batch-a"],[3,"batch-b"]],
+     "events": [
+      {"event": "reply","stdin": {"id": 4,"op": "execute","sql": "INSERT INTO retry_case VALUES (2,'batch-a'),(3,'batch-b');"},"stdout": "{\"id\":4,\"ok\":true,\"affected_rows\":2}"},
+      {"event": "commit_written_to_stdin","stdin": {"id": 5,"op": "execute","sql": "COMMIT;"}},
+      {"event": "SIGKILL","returncode": -9,"stderr": ""},
+      {"event": "inspect_stdout_after_sigkill","stdout": "{\"id\":5,\"ok\":true}"},
+      {
+       "event": "reply",
+       "stdin": {"id": 1,"op": "execute","sql": "SELECT id, payload FROM retry_case WHERE id >= 2 ORDER BY id;"},
+       "stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[2,\"batch-a\"],[3,\"batch-b\"]]}"
+      },
+      {"event": "retry_decision","action": "skip","readback": [[2,"batch-a"],[3,"batch-b"]]},
+      {
+       "event": "reply",
+       "stdin": {"id": 2,"op": "execute","sql": "SELECT id, payload FROM retry_case WHERE id >= 2 ORDER BY id;"},
+       "stdout": "{\"id\":2,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[2,\"batch-a\"],[3,\"batch-b\"]]}"
+      }
+     ]
+    },
+    {
+     "mode": "stopped_before_send",
+     "action": "retry_whole_transaction",
+     "readback_before": [],
+     "readback_after": [[2,"batch-a"],[3,"batch-b"]],
+     "events": [
+      {"event": "reply","stdin": {"id": 4,"op": "execute","sql": "INSERT INTO retry_case VALUES (2,'batch-a'),(3,'batch-b');"},"stdout": "{\"id\":4,\"ok\":true,\"affected_rows\":2}"},
+      {"event": "commit_written_to_stdin","stdin": {"id": 5,"op": "execute","sql": "COMMIT;"}},
+      {"event": "SIGKILL","returncode": -9,"stderr": ""},
+      {"event": "inspect_stdout_after_sigkill","stdout": ""},
+      {"event": "reply","stdin": {"id": 1,"op": "execute","sql": "SELECT id, payload FROM retry_case WHERE id >= 2 ORDER BY id;"},"stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[]}"},
+      {"event": "retry_decision","action": "retry_whole_transaction","readback": []},
+      {"event": "reply","stdin": {"id": 3,"op": "execute","sql": "INSERT INTO retry_case VALUES (2,'batch-a'),(3,'batch-b');"},"stdout": "{\"id\":3,\"ok\":true,\"affected_rows\":2}"},
+      {"event": "reply","stdin": {"id": 4,"op": "execute","sql": "COMMIT;"},"stdout": "{\"id\":4,\"ok\":true}"},
+      {
+       "event": "reply",
+       "stdin": {"id": 5,"op": "execute","sql": "SELECT id, payload FROM retry_case WHERE id >= 2 ORDER BY id;"},
+       "stdout": "{\"id\":5,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[2,\"batch-a\"],[3,\"batch-b\"]]}"
+      }
+     ]
+    }
+   ],
+   "policy_fixtures": [{"input": [[2,"batch-a"]],"result": "investigate"},{"input": [[2,"different"],[3,"batch-b"]],"result": "investigate"}],
+   "content": "Codex 在 WSL2 用 JSONL 和 MVD_SYNC=off 跑两个独立恢复对照。重启后两条内容一致时，驱动跳过重试；两条均不存在时，驱动开启新事务重试整笔插入并提交，实际影响 2 行。最终两组均为 [[2,\"batch-a\"],[3,\"batch-b\"]]。只有一条和内容不一致是构造的规则输入，两者均选择调查；并非恢复中实际发现部分提交。此验证只覆盖恢复完成后的单客户端顺序操作，幂等键是讨论方案，未实现或验证。",
+   "full_trace_provenance": {"file": "../prompt-work/review/codex-crash-recovery/retry-after-no-response/result.json","sha256": "07fd48507679a7da3743821ef853255fe4ede60f03daf9232b3d759afbf3b86f"},
+   "retention_note": "保留两条路径的原始提交、强杀、查询、重试写入和结果。完整初始化及关闭过程在本地原始日志。"
+  },
+  {
+   "id": "r040",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "我想我会**跳过重试**。这一次写入只涉及 `id=2` 和 `id=3`，两条内容如果都正确就满足了检查条件。无关的 `id=9` 被 `WHERE id >= 2` 查了进来，会让脚本误判为需要调查。",
+   "note": "负责人在实测前用自己的措辞确认采用上一轮 Codex 提出的诊断。主键逐条读取的对照方案来自 Codex。"
+  },
+  {
+   "id": "r041",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T12:49:49+08:00",
+   "command": "MVD_SYNC=off /mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --data-dir <independent-data-dir>",
+   "stdout": "{\"case\": \"matching\", \"old_readback\": [[2, \"batch-a\"], [3, \"batch-b\"], [9, \"unrelated\"]], \"old_decision\": \"investigate\", \"target_readback\": [[2, \"batch-a\"], [3, \"batch-b\"]], \"target_decision\": \"skip\"}\n{\"case\": \"partial_fixture\", \"old_readback\": [[2, \"batch-a\"], [9, \"unrelated\"]], \"old_decision\": \"investigate\", \"target_readback\": [[2, \"batch-a\"]], \"target_decision\": \"investigate\"}\n{\"case\": \"mismatch_fixture\", \"old_readback\": [[2, \"changed\"], [3, \"batch-b\"], [9, \"unrelated\"]], \"old_decision\": \"investigate\", \"target_readback\": [[2, \"changed\"], [3, \"batch-b\"]], \"target_decision\": \"investigate\"}\n{\"case\": \"absent_fixture\", \"old_readback\": [[9, \"unrelated\"]], \"old_decision\": \"investigate\", \"target_readback\": [], \"target_decision\": \"retry_whole_transaction\"}",
+   "exit_code": 0,
+   "cases": [
+    {
+     "case": "matching",
+     "old_readback": [[2,"batch-a"],[3,"batch-b"],[9,"unrelated"]],
+     "old_decision": "investigate",
+     "target_readback": [[2,"batch-a"],[3,"batch-b"]],
+     "target_decision": "skip",
+     "query_and_kill_events": [
+      {"event": "SIGKILL","returncode": -9,"stderr": ""},
+      {
+       "event": "reply",
+       "stdin": {"id": 1,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id >= 2 ORDER BY id;"},
+       "stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[2,\"batch-a\"],[3,\"batch-b\"],[9,\"unrelated\"]]}"
+      },
+      {
+       "event": "reply",
+       "stdin": {"id": 2,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id = 2;"},
+       "stdout": "{\"id\":2,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[2,\"batch-a\"]]}"
+      },
+      {
+       "event": "reply",
+       "stdin": {"id": 3,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id = 3;"},
+       "stdout": "{\"id\":3,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[3,\"batch-b\"]]}"
+      }
+     ]
+    },
+    {
+     "case": "partial_fixture",
+     "old_readback": [[2,"batch-a"],[9,"unrelated"]],
+     "old_decision": "investigate",
+     "target_readback": [[2,"batch-a"]],
+     "target_decision": "investigate",
+     "query_and_kill_events": [
+      {"event": "SIGKILL","returncode": -9,"stderr": ""},
+      {
+       "event": "reply",
+       "stdin": {"id": 1,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id >= 2 ORDER BY id;"},
+       "stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[2,\"batch-a\"],[9,\"unrelated\"]]}"
+      },
+      {
+       "event": "reply",
+       "stdin": {"id": 2,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id = 2;"},
+       "stdout": "{\"id\":2,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[2,\"batch-a\"]]}"
+      },
+      {"event": "reply","stdin": {"id": 3,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id = 3;"},"stdout": "{\"id\":3,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[]}"}
+     ]
+    },
+    {
+     "case": "mismatch_fixture",
+     "old_readback": [[2,"changed"],[3,"batch-b"],[9,"unrelated"]],
+     "old_decision": "investigate",
+     "target_readback": [[2,"changed"],[3,"batch-b"]],
+     "target_decision": "investigate",
+     "query_and_kill_events": [
+      {"event": "SIGKILL","returncode": -9,"stderr": ""},
+      {
+       "event": "reply",
+       "stdin": {"id": 1,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id >= 2 ORDER BY id;"},
+       "stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[2,\"changed\"],[3,\"batch-b\"],[9,\"unrelated\"]]}"
+      },
+      {
+       "event": "reply",
+       "stdin": {"id": 2,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id = 2;"},
+       "stdout": "{\"id\":2,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[2,\"changed\"]]}"
+      },
+      {
+       "event": "reply",
+       "stdin": {"id": 3,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id = 3;"},
+       "stdout": "{\"id\":3,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[3,\"batch-b\"]]}"
+      }
+     ]
+    },
+    {
+     "case": "absent_fixture",
+     "old_readback": [[9,"unrelated"]],
+     "old_decision": "investigate",
+     "target_readback": [],
+     "target_decision": "retry_whole_transaction",
+     "query_and_kill_events": [
+      {"event": "SIGKILL","returncode": -9,"stderr": ""},
+      {
+       "event": "reply",
+       "stdin": {"id": 1,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id >= 2 ORDER BY id;"},
+       "stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[9,\"unrelated\"]]}"
+      },
+      {"event": "reply","stdin": {"id": 2,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id = 2;"},"stdout": "{\"id\":2,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[]}"},
+      {"event": "reply","stdin": {"id": 3,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id = 3;"},"stdout": "{\"id\":3,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[]}"}
+     ]
+    }
+   ],
+   "content": "在四个独立数据目录构造已提交记录，均加入无关 id=9，强杀后重启，对照 WHERE id>=2 和分别以 id=2、id=3 查询。两条都匹配时，旧查询使驱动选择调查，目标主键查询使驱动选择跳过重试。目标仅一条或内容不符仍选择调查。两条都缺失时选择整笔重试。此处验证驱动判定，未执行实际重试；缺失及不符是预置测试状态，不代表数据库出现部分提交。",
+   "representative_trace": {
+    "case": "matching",
+    "old_readback": [[2,"batch-a"],[3,"batch-b"],[9,"unrelated"]],
+    "old_decision": "investigate",
+    "target_readback": [[2,"batch-a"],[3,"batch-b"]],
+    "target_decision": "skip",
+    "events": [
+     {"event": "ready","stdout": "{\"type\":\"ready\"}"},
+     {"event": "reply","stdin": {"id": 1,"op": "execute","sql": "CREATE TABLE retry_case (id BIGINT PRIMARY KEY, payload VARCHAR(20));"},"stdout": "{\"id\":1,\"ok\":true}"},
+     {"event": "reply","stdin": {"id": 2,"op": "execute","sql": "INSERT INTO retry_case VALUES (9,'unrelated');"},"stdout": "{\"id\":2,\"ok\":true,\"affected_rows\":1}"},
+     {"event": "reply","stdin": {"id": 3,"op": "execute","sql": "INSERT INTO retry_case VALUES (2,'batch-a');"},"stdout": "{\"id\":3,\"ok\":true,\"affected_rows\":1}"},
+     {"event": "reply","stdin": {"id": 4,"op": "execute","sql": "INSERT INTO retry_case VALUES (3,'batch-b');"},"stdout": "{\"id\":4,\"ok\":true,\"affected_rows\":1}"},
+     {"event": "SIGKILL","returncode": -9,"stderr": ""},
+     {"event": "ready","stdout": "{\"type\":\"ready\"}"},
+     {
+      "event": "reply",
+      "stdin": {"id": 1,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id >= 2 ORDER BY id;"},
+      "stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[2,\"batch-a\"],[3,\"batch-b\"],[9,\"unrelated\"]]}"
+     },
+     {"event": "reply","stdin": {"id": 2,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id = 2;"},"stdout": "{\"id\":2,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[2,\"batch-a\"]]}"},
+     {"event": "reply","stdin": {"id": 3,"op": "execute","sql": "SELECT id,payload FROM retry_case WHERE id = 3;"},"stdout": "{\"id\":3,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[3,\"batch-b\"]]}"},
+     {"event": "reply","stdin": {"id": 4,"op": "shutdown"},"stdout": "{\"id\":4,\"ok\":true}"},
+     {"event": "shutdown_exit","returncode": 0,"stderr": ""}
+    ]
+   },
+   "retention_note": "四组对照的查询 SQL、实际输出、强杀状态和驱动判定均在本文件内，匹配组同时保留完整代表过程。其他三组重复初始化和关库过程保留在本地原始日志。",
+   "full_trace_provenance": {"workspace_relative_path": "prompt-work/review/codex-crash-recovery/retry-target-keys/result.json","sha256": "93868a70eacf8cc20825d8695d578edd2a4af0446d689e2be2da9fc796d9a35e"}
+  },
+  {
+   "id": "r042",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "**最后只有&#xA0;**`id=1`**。** 多行 INSERT 以整条语句为单位原子生效，失败的 `(2),(1)` 整条不会写入，此前成功的 `id=1` 仍在事务中，COMMIT 后保留。\n\n**最能看出部分写入的是&#xA0;**`id=2`**。** 它是失败语句里先处理的那一行；如果实现逐行边插入边写入，中途撞主键后没有回滚，`id=2` 就会残留，而 `id=1` 本来就应该存在，看不出问题。",
+   "note": "Agent 给出实验问题。负责人在运行前自己预测结果，并解释为什么把本应不存在的 id=2 作为检测部分写入的哨兵行。"
+  },
+  {
+   "id": "r043",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T12:53:26+08:00",
+   "command": "MVD_SYNC=off /mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --data-dir <isolated-data-dir>",
+   "stdout": "duplicate_batch: {\"id\":4,\"ok\":false,\"error\":{\"code\":\"DUPLICATE_KEY\",\"message\":\"duplicate primary key\"}}\nbefore_commit: {\"id\":5,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}\ncommit: {\"id\":6,\"ok\":true}\nafter_commit: {\"id\":7,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}\nafter_reopen: {\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}",
+   "exit_code": 0,
+   "initial": {
+    "ready_stdout": "{\"type\":\"ready\"}",
+    "exit_code": 0,
+    "stderr": "",
+    "events": [
+     {"step": "create","stdin": {"id": 1,"op": "execute","sql": "CREATE TABLE atomicity_case (id BIGINT PRIMARY KEY);"},"stdout": "{\"id\":1,\"ok\":true}"},
+     {"step": "begin","stdin": {"id": 2,"op": "execute","sql": "BEGIN;"},"stdout": "{\"id\":2,\"ok\":true}"},
+     {"step": "first_insert","stdin": {"id": 3,"op": "execute","sql": "INSERT INTO atomicity_case VALUES (1);"},"stdout": "{\"id\":3,\"ok\":true,\"affected_rows\":1}"},
+     {
+      "step": "duplicate_batch",
+      "stdin": {"id": 4,"op": "execute","sql": "INSERT INTO atomicity_case VALUES (2),(1);"},
+      "stdout": "{\"id\":4,\"ok\":false,\"error\":{\"code\":\"DUPLICATE_KEY\",\"message\":\"duplicate primary key\"}}"
+     },
+     {"step": "before_commit","stdin": {"id": 5,"op": "execute","sql": "SELECT id FROM atomicity_case ORDER BY id;"},"stdout": "{\"id\":5,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}"},
+     {"step": "commit","stdin": {"id": 6,"op": "execute","sql": "COMMIT;"},"stdout": "{\"id\":6,\"ok\":true}"},
+     {"step": "after_commit","stdin": {"id": 7,"op": "execute","sql": "SELECT id FROM atomicity_case ORDER BY id;"},"stdout": "{\"id\":7,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}"},
+     {"step": "shutdown","stdin": {"id": 8,"op": "shutdown"},"stdout": "{\"id\":8,\"ok\":true}"}
+    ]
+   },
+   "reopen": {
+    "ready_stdout": "{\"type\":\"ready\"}",
+    "exit_code": 0,
+    "stderr": "",
+    "events": [
+     {"step": "after_reopen","stdin": {"id": 1,"op": "execute","sql": "SELECT id FROM atomicity_case ORDER BY id;"},"stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}"},
+     {"step": "shutdown","stdin": {"id": 2,"op": "shutdown"},"stdout": "{\"id\":2,\"ok\":true}"}
+    ]
+   },
+   "content": "在独立数据目录用默认 JSONL 协议执行。INSERT (2),(1) 返回 DUPLICATE_KEY。事务内查询、COMMIT 后查询和正常关闭后重启查询均只返回 id=1，未出现 id=2。结果支持本案例的语句级原子性，也确认此前成功的语句可提交。重启用正常关闭，未在本案例中模拟强杀。"
+  },
+  {
+   "id": "r044",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "我选的 `id` 是 7 和 9：`VALUES (7,'a'), (9,'b'), (7,'c')`，把重复的 `7` **放在最后一行**。这样提交后只剩 `id=1`，因为整条 INSERT 违反主键唯一性，必须整体失败；重复行放最后才有诊断价值——如果实现逐行写入且失败后不回滚，前面已经写入的 `7` 和 `9` 会残留，而重复行放最前时，“什么都没写”和“回滚干净”表现相同，无法区分。",
+   "note": "负责人自主选择此前不存在的键、值和行顺序，并在实验前解释末行冲突能检出前两行残留。"
+  },
+  {
+   "id": "r045",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T12:56:44+08:00",
+   "command": "MVD_SYNC=off /mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --data-dir <isolated-data-dir>",
+   "stdout": "duplicate_batch: {\"id\":4,\"ok\":false,\"error\":{\"code\":\"DUPLICATE_KEY\",\"message\":\"duplicate primary key\"}}\nbefore_commit: {\"id\":5,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[1,\"baseline\"]]}\ncommit: {\"id\":6,\"ok\":true}\nafter_commit: {\"id\":7,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[1,\"baseline\"]]}\nafter_reopen: {\"id\":1,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[1,\"baseline\"]]}",
+   "exit_code": 0,
+   "initial": {
+    "ready_stdout": "{\"type\":\"ready\"}",
+    "exit_code": 0,
+    "stderr": "",
+    "events": [
+     {"step": "create","stdin": {"id": 1,"op": "execute","sql": "CREATE TABLE atomicity_case (id BIGINT PRIMARY KEY, payload VARCHAR(16));"},"stdout": "{\"id\":1,\"ok\":true}"},
+     {"step": "begin","stdin": {"id": 2,"op": "execute","sql": "BEGIN;"},"stdout": "{\"id\":2,\"ok\":true}"},
+     {"step": "first_insert","stdin": {"id": 3,"op": "execute","sql": "INSERT INTO atomicity_case VALUES (1,'baseline');"},"stdout": "{\"id\":3,\"ok\":true,\"affected_rows\":1}"},
+     {
+      "step": "duplicate_batch",
+      "stdin": {"id": 4,"op": "execute","sql": "INSERT INTO atomicity_case VALUES (7,'a'), (9,'b'), (7,'c');"},
+      "stdout": "{\"id\":4,\"ok\":false,\"error\":{\"code\":\"DUPLICATE_KEY\",\"message\":\"duplicate primary key\"}}"
+     },
+     {
+      "step": "before_commit",
+      "stdin": {"id": 5,"op": "execute","sql": "SELECT id, payload FROM atomicity_case ORDER BY id;"},
+      "stdout": "{\"id\":5,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[1,\"baseline\"]]}"
+     },
+     {"step": "commit","stdin": {"id": 6,"op": "execute","sql": "COMMIT;"},"stdout": "{\"id\":6,\"ok\":true}"},
+     {
+      "step": "after_commit",
+      "stdin": {"id": 7,"op": "execute","sql": "SELECT id, payload FROM atomicity_case ORDER BY id;"},
+      "stdout": "{\"id\":7,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[1,\"baseline\"]]}"
+     },
+     {"step": "shutdown","stdin": {"id": 8,"op": "shutdown"},"stdout": "{\"id\":8,\"ok\":true}"}
+    ]
+   },
+   "reopen": {
+    "ready_stdout": "{\"type\":\"ready\"}",
+    "exit_code": 0,
+    "stderr": "",
+    "events": [
+     {
+      "step": "after_reopen",
+      "stdin": {"id": 1,"op": "execute","sql": "SELECT id, payload FROM atomicity_case ORDER BY id;"},
+      "stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[1,\"baseline\"]]}"
+     },
+     {"step": "shutdown","stdin": {"id": 2,"op": "shutdown"},"stdout": "{\"id\":2,\"ok\":true}"}
+    ]
+   },
+   "content": "在独立数据目录按用户原顺序执行三行 INSERT，7 和 9 均不在此前事务视图。第三行重复 7，服务端返回 DUPLICATE_KEY。事务内、提交后和正常重启后都只查到 (1,baseline)。该测试观察可见状态，无法仅凭输出区分实现先校验整批还是写入后回退。"
+  },
+  {
+   "id": "r046",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "新向量用 **[1,1]**（到 [0,0] 的距离 √2≈1.41，比 id=2 的 5 和 id=3 的 6 都近）。\n\n- **更新前**：`id=2`（B 组里 5 < 6）\n- **事务内更新后**：`id=1`（已改到 B 组，距离 1.41 最小）\n- **回滚后**：`id=2`（id=1 退回 A 组、向量恢复 [0,0]，不再参与 B 组比较）\n\n这句对照检验的是**向量索引是否跟随事务**：更新后索引没刷新就查不到 `id=1`（读不到自己的写），回滚后索引没失效就会继续错误地返回 `id=1`——两种都会让检索结果和基表对不上。",
+   "note": "负责人在运行前自主选择 [1,1]、计算距离、给出三阶段预期并说明如何用普通查询与 TopK 对照发现可见性偏差。关于刷新索引的表述是待核对的机制解释。"
+  },
+  {
+   "id": "r047",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T13:00:27+08:00",
+   "command": "MVD_SYNC=off /mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --data-dir <isolated-data-dir>",
+   "stdout": "before_topk: {\"id\":5,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,5]]}\nduring_topk: {\"id\":9,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1.4142135623730951]]}\nafter_topk: {\"id\":12,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,5]]}\nbefore_row: {\"id\":4,\"ok\":true,\"columns\":[\"id\",\"grp\",\"e\"],\"rows\":[[1,\"A\",[0,0]]]}\nduring_row: {\"id\":8,\"ok\":true,\"columns\":[\"id\",\"grp\",\"e\"],\"rows\":[[1,\"B\",[1,1]]]}\nafter_row: {\"id\":11,\"ok\":true,\"columns\":[\"id\",\"grp\",\"e\"],\"rows\":[[1,\"A\",[0,0]]]}",
+   "exit_code": 0,
+   "run": {
+    "source_commit": "f6409ef0f0922a477991dedb77ae9815f7b1b077",
+    "binary_sha256": "93439d194620667c55abb8501c0a219d248b470f3e2c0254bd935ec20040a254",
+    "time": "2026-11-11T13:00:27+08:00",
+    "command": "MVD_SYNC=off /mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --data-dir <isolated-data-dir>",
+    "selected_vector": [1.0,1.0],
+    "ready_stdout": "{\"type\":\"ready\"}",
+    "events": [
+     {"step": "create","stdin": {"id": 1,"op": "execute","sql": "CREATE TABLE docs (id BIGINT PRIMARY KEY, grp VARCHAR(8), e VECTOR(2));","search_mode": "exact"},"stdout": "{\"id\":1,\"ok\":true}"},
+     {"step": "seed","stdin": {"id": 2,"op": "execute","sql": "INSERT INTO docs VALUES (1,'A',[0,0]),(2,'B',[3,4]),(3,'B',[0,6]);","search_mode": "exact"},"stdout": "{\"id\":2,\"ok\":true,\"affected_rows\":3}"},
+     {"step": "create_index","stdin": {"id": 3,"op": "execute","sql": "CREATE VECTOR INDEX ix ON docs(e);","search_mode": "exact"},"stdout": "{\"id\":3,\"ok\":true}"},
+     {
+      "step": "before_row",
+      "stdin": {"id": 4,"op": "execute","sql": "SELECT id, grp, e FROM docs WHERE id=1;","search_mode": "exact"},
+      "stdout": "{\"id\":4,\"ok\":true,\"columns\":[\"id\",\"grp\",\"e\"],\"rows\":[[1,\"A\",[0,0]]]}"
+     },
+     {
+      "step": "before_topk",
+      "stdin": {"id": 5,"op": "execute","sql": "SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM docs WHERE grp='B' ORDER BY d LIMIT 1;","search_mode": "exact"},
+      "stdout": "{\"id\":5,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,5]]}"
+     },
+     {"step": "begin","stdin": {"id": 6,"op": "execute","sql": "BEGIN;","search_mode": "exact"},"stdout": "{\"id\":6,\"ok\":true}"},
+     {"step": "update","stdin": {"id": 7,"op": "execute","sql": "UPDATE docs SET grp='B', e=[1.0, 1.0] WHERE id=1;","search_mode": "exact"},"stdout": "{\"id\":7,\"ok\":true,\"affected_rows\":1}"},
+     {
+      "step": "during_row",
+      "stdin": {"id": 8,"op": "execute","sql": "SELECT id, grp, e FROM docs WHERE id=1;","search_mode": "exact"},
+      "stdout": "{\"id\":8,\"ok\":true,\"columns\":[\"id\",\"grp\",\"e\"],\"rows\":[[1,\"B\",[1,1]]]}"
+     },
+     {
+      "step": "during_topk",
+      "stdin": {"id": 9,"op": "execute","sql": "SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM docs WHERE grp='B' ORDER BY d LIMIT 1;","search_mode": "exact"},
+      "stdout": "{\"id\":9,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1.4142135623730951]]}"
+     },
+     {"step": "rollback","stdin": {"id": 10,"op": "execute","sql": "ROLLBACK;","search_mode": "exact"},"stdout": "{\"id\":10,\"ok\":true}"},
+     {
+      "step": "after_row",
+      "stdin": {"id": 11,"op": "execute","sql": "SELECT id, grp, e FROM docs WHERE id=1;","search_mode": "exact"},
+      "stdout": "{\"id\":11,\"ok\":true,\"columns\":[\"id\",\"grp\",\"e\"],\"rows\":[[1,\"A\",[0,0]]]}"
+     },
+     {
+      "step": "after_topk",
+      "stdin": {"id": 12,"op": "execute","sql": "SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM docs WHERE grp='B' ORDER BY d LIMIT 1;","search_mode": "exact"},
+      "stdout": "{\"id\":12,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,5]]}"
+     },
+     {"step": "shutdown","stdin": {"id": 13,"op": "shutdown"},"stdout": "{\"id\":13,\"ok\":true}"}
+    ],
+    "stderr": "",
+    "exit_code": 0
+   },
+   "content": "独立数据目录，JSONL exact 模式，建索引后执行三阶段对照。过滤 TopK 依次返回 (2,5)、(1,1.4142135623730951)、(2,5)。普通查询的分组与向量依次为 A/[0,0]、B/[1,1]、A/[0,0]。Codex 核对源码，src/storage.cpp 的 load_index 在 begin_offset 活跃时返回 nullptr，src/sql.cpp 的 SELECT 随后走合并已提交记录与事务修改的扫描。观察结果验证事务可见性及回滚，不能据此声称事务内刷新了向量索引。"
+  },
+  {
+   "id": "r048",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "1. **补一组对照**：基线代码加 `fdatasync=off`。现有四组对照只缺这一组，补上后才能把“代码提升 20 ms”和“fsync 节省 288 ms”分别归因。\n2. **判断方法**：检查 fsync 节省的时间是否约等于“提交次数 × 单次 fsync 成本”（100 次 × 2.45 ms ≈ 245 ms，实测 288 ms，量级吻合），再配合 tmpfs 对照查看纯 CPU 收益；每格跑 5 轮，取中位数，因为 20 ms 的差异在这种噪声下无法分辨。\n3. **批量大小选 10 条**：改为 1000 次提交后，fsync 成本会被放大到约 2.5 秒，占总耗时 95%；如果总耗时随提交次数线性增长，就能确定瓶颈是它。再跑一组 1000 条一批（仅 10 次提交），观察去掉 fsync 后的下限。",
+   "note": "负责人解释现有比较的归因缺口，提出补缺失组合、五轮中位数、tmpfs 和两种追加批量。2.45 ms 与线性增长是待验证的假设。"
+  },
+  {
+   "id": "r049",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "comparison_versions": ["c_ab_old_stock","c_ab_old_switch","c11"],
+   "time": "2026-11-11T13:09:13+08:00",
+   "command": "wsl -e timeout 240s python3 /mnt/e/ckwjx/OceanBase-MiniVectorDB/prompt-work/review/write-throughput-ab/matrix.py --medium ext4 --medium tmpfs --config old-sync --config old-nosync --config new-sync --config new-nosync --batch 100 --batch 10 --batch 1000 --rounds 5",
+   "stdout": "ext4 batch=10 median_ms old_on=2591.880 old_off=174.436 new_on=2517.283 new_off=160.538\next4 batch=100 median_ms old_on=388.643 old_off=136.374 new_on=347.328 new_off=100.527\next4 batch=1000 median_ms old_on=170.585 old_off=137.881 new_on=132.406 new_off=100.377\ntmpfs batch=10 median_ms old_on=183.430 old_off=186.037 new_on=135.223 new_off=136.858\ntmpfs batch=100 median_ms old_on=135.954 old_off=134.550 new_on=102.337 new_off=101.840\ntmpfs batch=1000 median_ms old_on=137.122 old_off=138.227 new_on=103.236 new_off=103.927\next4 batch=100 fdatasync_count=100 mean_ms=2.396794 total_ms=239.6794\ntmpfs batch=100 fdatasync_count=100 mean_ms=0.000452 total_ms=0.0452\next4 batch=10 fdatasync_count=1000 mean_ms=2.130234 total_ms=2130.2335\ntmpfs batch=10 fdatasync_count=1000 mean_ms=0.000211 total_ms=0.2106\next4 batch=1000 fdatasync_count=10 mean_ms=4.761481 total_ms=47.6148\ntmpfs batch=1000 fdatasync_count=10 mean_ms=0.002015 total_ms=0.0201",
+   "exit_code": 0,
+   "matrix_round_ms": {
+    "ext4:100:old-sync": [401.046,388.643,379.912,392.736,376.397],
+    "ext4:100:old-nosync": [138.564,137.695,136.327,136.374,133.564],
+    "ext4:100:new-sync": [348.848,336.795,351.425,336.338,347.328],
+    "ext4:100:new-nosync": [101.923,105.4,98.426,100.514,100.527],
+    "ext4:10:old-sync": [2426.715,7795.219,21267.862,2559.594,2591.88],
+    "ext4:10:old-nosync": [161.269,174.436,172.522,189.331,186.783],
+    "ext4:10:new-sync": [2429.401,2533.693,23164.175,2517.283,2491.496],
+    "ext4:10:new-nosync": [163.177,169.888,138.36,133.804,160.538],
+    "ext4:1000:old-sync": [179.004,172.892,163.794,166.501,170.585],
+    "ext4:1000:old-nosync": [135.894,139.91,138.886,137.881,134.859],
+    "ext4:1000:new-sync": [132.406,134.493,132.362,133.852,129.877],
+    "ext4:1000:new-nosync": [100.377,99.99,104.367,100.937,99.699],
+    "tmpfs:100:old-sync": [136.15,137.771,135.015,133.907,135.954],
+    "tmpfs:100:old-nosync": [139.352,132.629,137.896,134.55,132.713],
+    "tmpfs:100:new-sync": [107.729,106.802,99.656,96.906,102.337],
+    "tmpfs:100:new-nosync": [104.233,106.175,97.259,101.84,101.25],
+    "tmpfs:10:old-sync": [193.599,199.52,164.952,164.466,183.43],
+    "tmpfs:10:old-nosync": [196.143,189.36,169.349,169.212,186.037],
+    "tmpfs:10:new-sync": [153.871,135.223,132.184,130.539,147.902],
+    "tmpfs:10:new-nosync": [139.087,136.858,128.953,128.463,149.071],
+    "tmpfs:1000:old-sync": [136.66,137.122,138.672,131.928,137.751],
+    "tmpfs:1000:old-nosync": [138.171,138.227,140.377,140.93,135.068],
+    "tmpfs:1000:new-sync": [102.164,104.204,105.49,101.668,103.236],
+    "tmpfs:1000:new-nosync": [103.927,100.587,105.768,101.457,107.275]
+   },
+   "fdatasync_probe": [
+    {"medium": "ext4","batch": 100,"fdatasync_count": 100,"fdatasync_total_ms": 239.6794,"fdatasync_mean_ms": 2.396794,"fdatasync_median_ms": 2.360117},
+    {"medium": "tmpfs","batch": 100,"fdatasync_count": 100,"fdatasync_total_ms": 0.0452,"fdatasync_mean_ms": 0.000452,"fdatasync_median_ms": 0.000432},
+    {"medium": "ext4","batch": 10,"fdatasync_count": 1000,"fdatasync_total_ms": 2130.2335,"fdatasync_mean_ms": 2.130234,"fdatasync_median_ms": 2.01776},
+    {"medium": "tmpfs","batch": 10,"fdatasync_count": 1000,"fdatasync_total_ms": 0.2106,"fdatasync_mean_ms": 0.000211,"fdatasync_median_ms": 0.00015},
+    {"medium": "ext4","batch": 1000,"fdatasync_count": 10,"fdatasync_total_ms": 47.6148,"fdatasync_mean_ms": 4.761481,"fdatasync_median_ms": 5.379368},
+    {"medium": "tmpfs","batch": 1000,"fdatasync_count": 10,"fdatasync_total_ms": 0.0201,"fdatasync_mean_ms": 0.002015,"fdatasync_median_ms": 0.001967}
+   ],
+   "calibration_round_ms": {"ext4:100:old-stock": [392.046,380.623,370.508,364.644,373.01],"ext4:100:old-sync": [379.675,378.375,377.814,397.38,364.402]},
+   "setup": {
+    "rows": 10000,
+    "dimensions": 128,
+    "seed": 20261109,
+    "payload_sha256": "00986a3d9447683f5a02fc029cd212a564c35ee741b92c1388e823c2548e995b",
+    "ext4": "/var/tmp",
+    "tmpfs": "/dev/shm",
+    "matrix_exit_and_readback": "120/120 SIGKILL 后重启，逐行核对 10000 个 id 与分类",
+    "raw_reports_sha256": {
+     "matrix-result.json": "dc2c0e0eb06a728b4cd8105d3d847e30680b689c68785bb1dd20ea4ef33d038e",
+     "profile-result.json": "9bf4f9bcd6f6abf992987c67a9186a97588462bffc281a1ed41ba7737500d55f",
+     "calibration-result.json": "2d0f37f6c05e1b85fed043259973be24b3ae8eb6cbbc1f3ec420d10626ea707c"
+    }
+   },
+   "content": "矩阵相同输入、两个文件系统、三种批量、四组各五轮。计时仅含收到成功响应的自动提交写入，保留异常轮。批量 100 的 ext4 中，同关同步新版比旧版快 35.847 ms，同一新版关闭同步减少 246.801 ms。批量 10 时同一新版差 2356.745 ms。tmpfs 批量 100 两版同关同步差 32.710 ms，仍含协议与内存 I/O。独立计时探针正常退出采集每次 fdatasync，ext4 各批的平均调用成本不同。旧版原构建的校准中位数 373.010 ms，带开关且开启同步为 378.375 ms。未覆盖断电、全部向量值恢复或正式评分。"
+  },
+  {
+   "id": "r050",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "**修正估算**：把“固定 2.45 ms/次”改成“随批量变化的单次成本”：\n\n- 10 条/批 ≈ 2.36 ms，100 条/批 ≈ 2.9 ms，1000 条/批 ≈ 3.2 ms——数据量涨 100 倍，单次成本只涨 1.36 倍，说明它是“固定开销为主 + 少量按字节分摊”。\n- “线性”只在**同一批量下**对提交次数成立；跨批量不能外推，因为每行摊到的 fsync 从 0.236 ms 降到 0.0032 ms（74 倍）。\n- 因此估算式应写成 `T ≈ CPU 时间 + 提交次数 × c(批量)`，官方 100 条/批就是 100 × 2.9 ≈ 290 ms。\n\n**断电也要保数据**：只能每次提交 `fdatasync`（`MVD_SYNC=commit`），没有替代方案。这时写入上限约 **1.3 倍**，6 倍不成立；能做的只有预分配、整批一次 `pwrite`、省掉目录 fsync 这类小优化（实测预分配只省 10%）。",
+   "note": "负责人看到结果后修正单次成本假设，并指出跨批量外推与断电边界。原话的数值口径和绝对结论由 r051 核对。"
+  },
+  {
+   "id": "r051",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T13:17:39+08:00",
+   "command": "WSL 中对 N=5000、10000、20000 分别执行 python3 /mnt/e/ckwjx/OceanBase-MiniVectorDB/prompt-work/review/write-throughput-ab/matrix.py --medium ext4 --config new-sync --config new-nosync --batch 100 --rows N --rounds 5 --output fixed-batch-N.json",
+   "stdout": "50 commits: sync-on 179.016 ms; sync-off 51.571 ms; delta 127.445 ms; delta/commit 2.54890 ms\n100 commits: sync-on 351.669 ms; sync-off 100.060 ms; delta 251.609 ms; delta/commit 2.51609 ms\n200 commits: sync-on 681.315 ms; sync-off 200.129 ms; delta 481.186 ms; delta/commit 2.40593 ms",
+   "exit_code": 0,
+   "fixed_batch_100": [
+    {
+     "rows": 5000,
+     "commits": 50,
+     "sync_on_round_ms": [183.72,170.0,173.547,179.016,191.165],
+     "sync_off_round_ms": [51.571,51.516,58.66,54.671,49.644],
+     "median_gap_ms": 127.445,
+     "gap_per_commit_ms": 2.5489,
+     "raw_report_sha256": "3b87c5ad6afd27fe9736e5c9da8d009c62895338f2eaa808d7124fdb8e8b4298"
+    },
+    {
+     "rows": 10000,
+     "commits": 100,
+     "sync_on_round_ms": [356.723,356.32,351.669,343.174,349.185],
+     "sync_off_round_ms": [105.32,101.52,97.763,98.281,100.06],
+     "median_gap_ms": 251.609,
+     "gap_per_commit_ms": 2.51609,
+     "raw_report_sha256": "b6b65cdfb0148faf1284e8719f717c8ef4b1f499238673bfeaba4cf5c855ea59"
+    },
+    {
+     "rows": 20000,
+     "commits": 200,
+     "sync_on_round_ms": [701.061,724.402,681.315,679.941,674.373],
+     "sync_off_round_ms": [196.446,195.24,200.129,202.759,202.657],
+     "median_gap_ms": 481.186,
+     "gap_per_commit_ms": 2.40593,
+     "raw_report_sha256": "a3e8136405e0a3a2f0ea88c9c91e7e5ff174e6563de1ffde2d613f20f089d0d6"
+    }
+   ],
+   "content": "固定每批 100 条，开关同步各五轮、三个规模，共 30 轮。开关耗时差每次提交约 2.41–2.55 ms，在本机测量范围内近似随提交次数增长。r049 跨批量开关差值除以次数是 2.357、2.468、3.203 ms，探针直接测得调用均值是 2.130、2.397、4.761 ms。2.9 ms 接近旧测试估计，本轮不用作 100 条一批的实测。关同步组仍有解析、协议和普通写入开销，不能用耗时差证明固定开销与按字节成本各占多少。MVD_SYNC=commit 在当前实现中启用提交时 fdatasync；实测仅覆盖进程强杀。目录 fsync 用于新建 journal 的初始化，未计入写入耗时。约 1.29 倍是此前特定批量的观测值，无法作为性能上限。未复测预分配。"
+  },
+  {
+   "id": "r052",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "**参数**：有过滤 100 条查询、平均召回 0.90；无过滤 300 条、平均 0.97。\n\n代码块\n```yaml\ngroup_mean:            filtered 0.90   unfiltered 0.97\ncombined_query_mean:   0.9525\nmerged-only policy:    通过（≥0.95）\nseparate-group policy: 失败（filtered 0.90 < 0.95）\n```\n\n两组查询数我故意取成 100 : 300，因为只有两组样本量不等，干净的那组才能把坏的那组拉过线；若 1:1，要 0.90 对 1.00 才能凑出正好 0.95，太刻意。\n\n**判法**：先分组算每条查询的 Recall@10 = |命中 ∩ 真值| / min(K, N)，组内取均值，再把两个均值**分别**与 0.95 比较，门槛取两者的较小值；池化均值只能当参考，不能当判据。空组（该组没有查询或 N=0）记为 N/A，不能算作通过。\n\n**这个反例抓的是什么**：只在过滤路径上坏掉的实现——典型如\"先在全表取 TopK 再过滤\"，无过滤那 300 条完全正常，把问题稀释到 0.9525，单看总数根本看不出来。",
+   "note": "负责人在运行前独立选择查询数与召回、计算池化均值并说明分组准入。关于样本量不等是否必要和 N=0 的口径，由 r053 核对。"
+  },
+  {
+   "id": "r053",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "command": "python ../prompt-work/review/recall-groups/check.py --filtered-count 100 --filtered-recall 0.90 --unfiltered-count 300 --unfiltered-recall 0.97",
+   "stdout": "user fixture: filtered 100 @ 0.90, unfiltered 300 @ 0.97, combined 0.9525, merged-only PASS, separate-group FAIL\nequal counts control: 100 @ 0.94 and 100 @ 0.97, combined 0.955, merged-only PASS, separate-group FAIL",
+   "exit_code": 0,
+   "user_fixture": {
+    "fixture_kind": "constructed_id_lists",
+    "scope": "Independent admission-rule counterexample; no database search or official scoring was run.",
+    "k": 10,
+    "threshold": {"exact": "19/20","decimal": 0.95},
+    "query_counts": {"filtered": 100,"unfiltered": 300},
+    "group_mean": {"filtered": {"exact": "9/10","decimal": 0.9},"unfiltered": {"exact": "97/100","decimal": 0.97}},
+    "combined_query_mean": {"exact": "381/400","decimal": 0.9525},
+    "deliberately_merged_only_policy_passes": true,
+    "separate_group_policy_passes": false,
+    "hits_out_of_10_counts": {"filtered": {"9": 100},"unfiltered": {"10": 210,"9": 90}},
+    "representative_id_lists": {
+     "filtered": {"9": {"truth": [1,2,3,4,5,6,7,8,9,10],"returned": [1,2,3,4,5,6,7,8,9,11]}},
+     "unfiltered": {"10": {"truth": [1,2,3,4,5,6,7,8,9,10],"returned": [1,2,3,4,5,6,7,8,9,10]},"9": {"truth": [1,2,3,4,5,6,7,8,9,10],"returned": [1,2,3,4,5,6,7,8,9,11]}}
+    }
+   },
+   "equal_counts_control": {
+    "fixture_kind": "constructed_id_lists",
+    "scope": "Independent admission-rule counterexample; no database search or official scoring was run.",
+    "k": 10,
+    "threshold": {"exact": "19/20","decimal": 0.95},
+    "query_counts": {"filtered": 100,"unfiltered": 100},
+    "group_mean": {"filtered": {"exact": "47/50","decimal": 0.94},"unfiltered": {"exact": "97/100","decimal": 0.97}},
+    "combined_query_mean": {"exact": "191/200","decimal": 0.955},
+    "deliberately_merged_only_policy_passes": true,
+    "separate_group_policy_passes": false,
+    "hits_out_of_10_counts": {"filtered": {"10": 40,"9": 60},"unfiltered": {"10": 70,"9": 30}},
+    "representative_id_lists": {
+     "filtered": {"10": {"truth": [1,2,3,4,5,6,7,8,9,10],"returned": [1,2,3,4,5,6,7,8,9,10]},"9": {"truth": [1,2,3,4,5,6,7,8,9,10],"returned": [1,2,3,4,5,6,7,8,9,11]}},
+     "unfiltered": {"10": {"truth": [1,2,3,4,5,6,7,8,9,10],"returned": [1,2,3,4,5,6,7,8,9,10]},"9": {"truth": [1,2,3,4,5,6,7,8,9,10],"returned": [1,2,3,4,5,6,7,8,9,11]}}
+    }
+   },
+   "boundary_fixture": {
+    "small_truth": [1,2,3],
+    "small_returned": [1,2,3],
+    "small_recall": "1",
+    "empty_truth": [],
+    "empty_returned": [],
+    "empty_query_in_mean": false,
+    "nonempty_return_on_empty_rejected": true,
+    "scope": "Local constructed inputs, not database or official results."
+   },
+   "user_fixture_sha256": "95b5a4c0183f4719734a88f6b43d9b1bd4eede33e237e532d11917952c1571be",
+   "content": "按负责人数据构造 400 条结果 ID 列表并逐条计算 Recall@10。合并 0.9525 通过错误判法，分组判法失败。Codex 另构造等量组 0.94 和 0.97，合并 0.955，仍误判；因此样本量不等是该原例的构造选择，不是误判必要条件。另验证 N=3 时分母为 3，空候选查询必须返回空且不计入均值。整组无有效样本时标记 N/A，具体提交有效性以正式驱动为准。所有验证使用构造输入和本地工具；未运行数据库 ANN 或平台评分。"
+  },
+  {
+   "id": "r054",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "**一、修正那条判断**\n\n我上一轮说“等量样本太刻意”是错的：等量样本同样会误判。当两组各 500 条，过滤组 0.90、无过滤组 1.00 时，池化均值 (0.90+1.00)/2 = **0.95**，在 `>=` 门槛下仍然通过，但过滤组不达标。因此，问题出在池化均值这个统计量本身，与样本量比例无关。\n\n判据应改为：**两组分别取均值，门限取两者较小值，直接用精确有理数比较**（0.95 正好卡在边界，浮点表示可能把 0.9499999 判成通过）。池化均值只作诊断，不参与判定。\n\n**二、搬到真实数据库**\n\n拿 2 维表做对照：同一份数据、同一批查询，跑两个版本，一个正确，一个故意改成“先在全表取 TopK 再过滤”；只改过滤路径，无过滤组结果不变。预期池化均值仍在 0.95 以上，而过滤组跌到 0.8 左右，从而在真库上复现同一个误判。\n\n**三、先测 2 维**\n\n理由：2 维可以手算真值，并列和近并列密集，一旦 recall < 1.0 一定是代码错，不会和“索引近似”混在一起；128 维距离集中，ANN 的漏检很难归因到过滤路径还是索引本身。\n\n预期差异：\n\n- **2 维 exact**：两组都 1.0；过滤组是唯一能暴露并列排序 bug 的地方。\n- **2 维 ANN**：过滤组明显差于无过滤组——过滤后只剩约 1/8 的行，按全量数据建的索引探到的簇里大半被过滤掉，有效候选不足。\n- **128 维 exact**：两组仍应 1.0（慢但准）。\n- **128 维 ANN**：两组一起掉，且无过滤组不一定更稳。\n\n**什么结果让我选 exact**：只要 ANN 的过滤组在多个种子下没有稳定 ≥0.98 的余量，就选 exact。0.95 是硬门槛，一次运气不好落在 0.948，整个性能项直接 0 分；而 exact 是确定性的，同一份数据永远同样的 recall，这个确定性比几个百分点的时间更值钱。",
+   "note": "负责人在实测前纠正样本比例判断，并提出在真实数据库上对照先过滤与后过滤、跨维度和多种子选型。对当前实现的预测逐项交由 r055 核验。"
+  },
+  {
+   "id": "r055",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T13:33:00+08:00",
+   "command": "WSL 中用 recall-db-comparison/check.py --dimensions <2 或 128> --filtered 500 --unfiltered 500 --rounds 3 --seed <20261109/20261110/20261111> 分别运行，再运行 recall-db-comparison/post_filter_control.py。",
+   "stdout": "real SQL post-filter control: filtered returned 8/10, filtered Recall@10=0.80, unfiltered=1.00, pooled=0.96; cardinality FAIL, separate recall FAIL\n2D, 3 seeds × 3 rounds: exact and ANN both groups Recall@10=1.00; query median exact=113.336 ms, ANN=46.956 ms\n128D, 3 seeds × 3 rounds: exact and ANN both groups Recall@10=1.00; query median exact=195.194 ms, ANN=530.979 ms",
+   "exit_code": 0,
+   "mode_trials": [
+    {"dimensions": 2,"seed": 20261109,"mode": "exact","query_ms": [119.718,115.011,119.845],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]},
+    {"dimensions": 2,"seed": 20261109,"mode": "ann","query_ms": [49.886,52.563,46.956],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]},
+    {"dimensions": 2,"seed": 20261110,"mode": "exact","query_ms": [111.625,113.336,111.688],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]},
+    {"dimensions": 2,"seed": 20261110,"mode": "ann","query_ms": [46.829,48.662,47.135],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]},
+    {"dimensions": 2,"seed": 20261111,"mode": "exact","query_ms": [117.285,113.299,112.041],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]},
+    {"dimensions": 2,"seed": 20261111,"mode": "ann","query_ms": [46.808,46.358,46.839],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]},
+    {"dimensions": 128,"seed": 20261109,"mode": "exact","query_ms": [190.714,194.709,197.129],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]},
+    {"dimensions": 128,"seed": 20261109,"mode": "ann","query_ms": [552.209,537.882,531.806],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]},
+    {"dimensions": 128,"seed": 20261110,"mode": "exact","query_ms": [194.963,198.764,190.389],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]},
+    {"dimensions": 128,"seed": 20261110,"mode": "ann","query_ms": [526.405,528.64,529.266],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]},
+    {"dimensions": 128,"seed": 20261111,"mode": "exact","query_ms": [196.113,200.805,195.194],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]},
+    {"dimensions": 128,"seed": 20261111,"mode": "ann","query_ms": [530.51,532.062,530.979],"filtered_recall": [1.0,1.0,1.0],"unfiltered_recall": [1.0,1.0,1.0]}
+   ],
+   "negative_control": {
+    "source_commit": "f6409ef0f0922a477991dedb77ae9815f7b1b077",
+    "executable_sha256": "93439d194620667c55abb8501c0a219d248b470f3e2c0254bd935ec20040a254",
+    "filtered_queries": 100,
+    "unfiltered_queries": 400,
+    "correct_filtered_returned": 10,
+    "correct_filtered_recall": 1.0,
+    "wrong_filtered_returned": 8,
+    "wrong_filtered_recall": 0.8,
+    "unfiltered_recall": 1.0,
+    "wrong_pooled_mean": 0.96,
+    "merged_only_pass": true,
+    "separate_recall_pass": false,
+    "cardinality_pass": false,
+    "queries": {
+     "dataset": "(1,'B',[1,0]),(2,'B',[2,0]),(3,'B',[3,0]),(4,'B',[4,0]),(5,'B',[5,0]),(6,'B',[6,0]),(7,'B',[7,0]),(8,'B',[8,0]),(9,'B',[11,0]),(10,'B',[12,0]),(101,'A',[9,0]),(102,'A',[10,0])",
+     "filtered": "SELECT id,grp,L2_DISTANCE(e,[0,0]) AS d FROM docs WHERE grp='B' ORDER BY d LIMIT 10;",
+     "global": "SELECT id,grp,L2_DISTANCE(e,[0,0]) AS d FROM docs ORDER BY d LIMIT 10;"
+    },
+    "representative": {
+     "correct": {"id": 8,"ok": true,"columns": ["id","grp","d"],"rows": [[1,"B",1],[2,"B",2],[3,"B",3],[4,"B",4],[5,"B",5],[6,"B",6],[7,"B",7],[8,"B",8],[9,"B",11],[10,"B",12]]},
+     "global": {"id": 4,"ok": true,"columns": ["id","grp","d"],"rows": [[1,"B",1],[2,"B",2],[3,"B",3],[4,"B",4],[5,"B",5],[6,"B",6],[7,"B",7],[8,"B",8],[101,"A",9],[102,"A",10]]},
+     "wrong_after_client_filter": [[1,"B",1],[2,"B",2],[3,"B",3],[4,"B",4],[5,"B",5],[6,"B",6],[7,"B",7],[8,"B",8]],
+     "unfiltered_tie": {"id": 604,"ok": true,"columns": ["id","d"],"rows": [[1,0.5],[2,0.5]]}
+    },
+    "rounding": {"0.9499999_passes_float": false,"0.94999999999999999_passes_float": true,"0.94999999999999999_passes_fraction": false},
+    "scope": "Real SQL and deliberately wrong client composition on the same binary and fixed constructed query. No source changes. Counts are correctness diagnostics, not timing or official scoring."
+   },
+   "raw_reports_sha256": {
+    "recall-2d-20261109.json": "f24a2eadb5bcff52bf36f50dbfced1091549beacb66af8e4610e37798e740bd1",
+    "recall-2d-20261110.json": "512a352e03415239aaec72eca1dc42d874329f4690b2c84b4355c985cd5b6482",
+    "recall-2d-20261111.json": "deaad3058856fdeddd55c93407fd2b6c64168d801a9c7985a936eb68ca516572",
+    "recall-128d-20261109.json": "cf4d735cebc4b8a7443d4aea5bb3053a7769e5c6902f9f2f578af378a450a77d",
+    "recall-128d-20261110.json": "472467a6e416915f37c48f2891b5d8994e07ea84193a0dba05115e1f3bf8bae7",
+    "recall-128d-20261111.json": "ccac9bc4ed4c06cd04be249f923c5289f93016ebed8d19a5359bac2b29a2d97b",
+    "post-filter-control.json": "fb4a908303196ece5685b662caf94d99a705fab93c56514739877dd5d0ba6efc"
+   },
+   "content": "将用户的反例迁移到真实 SQL：同一数据库二进制和 12 行手算数据，由客户端故意在全表 TopK 后筛 B 组。每组执行同一固定查询，取 100 条有过滤和 400 条无过滤使池化值超过门槛。后过滤返回 8 条，既失败于条数，也失败于分组召回。另测真实 ANN 与 exact，每轮 10000 行、各 500 条查询。两维度、两模式、三种子三轮共 36 次均通过本地 SQL 和召回检查，两组召回均为 1。源码显示 ANN 在候选进入堆之前过滤，候选不足 K 时继续探索，原先预测的过滤组候选不足未出现。2D ANN 本地更快，128D exact 本地更快。无过滤同距对照也能验证主键次序。0.9499999 浮点比较仍低于门槛，更接近的 0.94999999999999999 转浮点可舍入为 0.95。测试用固定合成数据与有限种子，不能外推正式召回或排名。"
+  },
+  {
+   "id": "r056",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "**能存入的那个**：`中😀`，包含 2 个码点、7 个 UTF-8 字节和 3 个 UTF-16 单元。\n\n**应当超限的那个**：`😀😀😀`，包含 3 个码点、12 个字节和 6 个单元。\n\n**为什么这组能区分**：`中😀` 只有按 Unicode 码点计数才等于 2、才能放入 VARCHAR(2)；按 UTF-8 字节算是 7，按 UTF-16 单元算是 3，因此它在后两种计数规则下都必然被拒绝。如果第一个字符串插入成功，就说明系统按码点计数；如果被拒绝，就说明系统按字节或 UTF-16 计数。`😀😀😀` 是用于对照的边界情况，在三种计数规则下都超过上限，用来证明“接受”不是因为根本没有校验。\n\n再补充一条信息：如果还想把“按字节计数”和“按 UTF-16 计数”也分开，可以再加一个字符串 `中文`（2 个码点、6 个字节、2 个单元）。它会被按字节计数的规则拒绝，但会被按 UTF-16 计数的规则接受。",
+   "note": "负责人在实测前选出三条字符串，并独立设计通过、超限及 UTF-16 对照。"
+  },
+  {
+   "id": "r057",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T13:42:00+08:00",
+   "command": "wsl -e timeout 30s python3 /mnt/e/ckwjx/OceanBase-MiniVectorDB/prompt-work/review/varchar-unicode/check.py '中😀' '😀😀😀' '中文'",
+   "stdout": "boundary_insert: {\"id\":2,\"ok\":true,\"affected_rows\":1}\nover_limit_insert: {\"id\":3,\"ok\":false,\"error\":{\"code\":\"LENGTH\",\"message\":\"VARCHAR character length exceeded\"}}\nutf16_control: {\"id\":4,\"ok\":true,\"affected_rows\":1}\nafter_reopen: {\"id\":1,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"中😀\"],[3,\"中文\"]]}",
+   "exit_code": 0,
+   "codepoint_utf8_byte_utf16_unit_counts": {"中😀": [2,7,3],"😀😀😀": [3,12,6],"中文": [2,6,2]},
+   "run": {
+    "source_commit": "f6409ef0f0922a477991dedb77ae9815f7b1b077",
+    "binary_sha256": "93439d194620667c55abb8501c0a219d248b470f3e2c0254bd935ec20040a254",
+    "command": "MVD_SYNC=off /mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --data-dir <isolated-data-dir>",
+    "time": "2026-11-11T13:42:00+08:00",
+    "inputs": {"valid": "中😀","over_limit": "😀😀😀","utf16_control": "中文"},
+    "initial": {
+     "ready_stdout": "{\"type\":\"ready\"}",
+     "exit_code": 0,
+     "stderr": "",
+     "events": [
+      {"step": "create","stdin": {"id": 1,"op": "execute","sql": "CREATE TABLE unicode_case (id BIGINT PRIMARY KEY, v VARCHAR(2));"},"stdout": "{\"id\":1,\"ok\":true}"},
+      {"step": "boundary_insert","stdin": {"id": 2,"op": "execute","sql": "INSERT INTO unicode_case VALUES (1,'中😀');"},"stdout": "{\"id\":2,\"ok\":true,\"affected_rows\":1}"},
+      {
+       "step": "over_limit_insert",
+       "stdin": {"id": 3,"op": "execute","sql": "INSERT INTO unicode_case VALUES (2,'😀😀😀');"},
+       "stdout": "{\"id\":3,\"ok\":false,\"error\":{\"code\":\"LENGTH\",\"message\":\"VARCHAR character length exceeded\"}}"
+      },
+      {"step": "utf16_control","stdin": {"id": 4,"op": "execute","sql": "INSERT INTO unicode_case VALUES (3,'中文');"},"stdout": "{\"id\":4,\"ok\":true,\"affected_rows\":1}"},
+      {
+       "step": "before_reopen",
+       "stdin": {"id": 5,"op": "execute","sql": "SELECT id, v FROM unicode_case ORDER BY id;"},
+       "stdout": "{\"id\":5,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"中😀\"],[3,\"中文\"]]}"
+      },
+      {"step": "shutdown","stdin": {"id": 6,"op": "shutdown"},"stdout": "{\"id\":6,\"ok\":true}"}
+     ]
+    },
+    "reopen": {
+     "ready_stdout": "{\"type\":\"ready\"}",
+     "exit_code": 0,
+     "stderr": "",
+     "events": [
+      {
+       "step": "after_reopen",
+       "stdin": {"id": 1,"op": "execute","sql": "SELECT id, v FROM unicode_case ORDER BY id;"},
+       "stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"中😀\"],[3,\"中文\"]]}"
+      },
+      {"step": "shutdown","stdin": {"id": 2,"op": "shutdown"},"stdout": "{\"id\":2,\"ok\":true}"}
+     ]
+    }
+   },
+   "content": "默认 JSONL，独立数据目录。中😀与中文均写入成功，三个 emoji 返回 LENGTH。正常关闭重启后只保留两条成功写入的原始文本。这组用例与按码点计数一致，同时排除无长度校验以及按 UTF-8 字节或 UTF-16 单元计数这几种假设。"
+  },
+  {
+   "id": "r058",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "**用&#xA0;**`VARCHAR(1)`**。**\n\n- **能插进去**：`é` = **U+00E9**（预组合，1 个码点，UTF-8 2 字节）\n- **应该被拒**：`é` = **U+0065 U+0301**（e 加组合重音，2 个码点，UTF-8 3 字节）\n\n这两个字符串在屏幕上完全一样，但码点序列不同，一个占 1 位、一个占 2 位；按码点计数时前者可插入、后者超限。顺带，U+00E9 只占 2 字节，所以如果连它都被拒，就说明这列不是按码点计数的。\n\n**重启后核对四件事**：\n\n1. **码点序列没被归一化**：读回来必须仍是 U+00E9 单个码点，不能变成 U+0065 U+0301（NFC/NFD 互转是典型 bug），也不能反过来。\n2. **只有一条记录**：被拒的那条没留下半行。\n3. **重启后再插一次 U+0065 U+0301 仍然被拒**：说明长度校验没在重启后退化。\n4. **等值比较**：`WHERE col = 'é'(U+00E9)` 不能匹配到 decomposed 那条——按码点比较，两者不相等。",
+   "note": "负责人独立选定预组合与分解序列，提出重启、再次插入和等值对照。实际输入按明确给出的码点构造。"
+  },
+  {
+   "id": "r059",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T13:50:49+08:00",
+   "command": "wsl -e timeout 30s python3 /mnt/e/ckwjx/OceanBase-MiniVectorDB/prompt-work/review/varchar-unicode/codepoint-roundtrip/check.py --capacity 1 <U+00E9> <U+0065 U+0301>",
+   "stdout": "boundary_insert: {\"id\":2,\"ok\":true,\"affected_rows\":1}\nover_limit_insert: {\"id\":3,\"ok\":false,\"error\":{\"code\":\"LENGTH\",\"message\":\"VARCHAR character length exceeded\"}}\nafter_reopen: {\"id\":1,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"é\"]]}\nreject_again: {\"id\":2,\"ok\":false,\"error\":{\"code\":\"LENGTH\",\"message\":\"VARCHAR character length exceeded\"}}\nmatch_precomposed: {\"id\":4,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"é\"]]}\nmatch_decomposed: {\"id\":5,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[2,\"é\"]]}",
+   "exit_code": 0,
+   "run": {
+    "source_commit": "f6409ef0f0922a477991dedb77ae9815f7b1b077",
+    "binary_sha256": "93439d194620667c55abb8501c0a219d248b470f3e2c0254bd935ec20040a254",
+    "command": "MVD_SYNC=off /mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --data-dir <isolated-data-dir>",
+    "time": "2026-11-11T13:50:49+08:00",
+    "inputs": {"valid": "é","over_limit": "é","capacity": 1},
+    "input_codepoints": {"é": ["U+00E9"],"é": ["U+0065","U+0301"]},
+    "initial": {
+     "ready_stdout": "{\"type\":\"ready\"}",
+     "exit_code": 0,
+     "stderr": "",
+     "events": [
+      {"step": "create","stdin": {"id": 1,"op": "execute","sql": "CREATE TABLE unicode_case (id BIGINT PRIMARY KEY, v VARCHAR(1));"},"stdout": "{\"id\":1,\"ok\":true}"},
+      {"step": "boundary_insert","stdin": {"id": 2,"op": "execute","sql": "INSERT INTO unicode_case VALUES (1,'é');"},"stdout": "{\"id\":2,\"ok\":true,\"affected_rows\":1}"},
+      {
+       "step": "over_limit_insert",
+       "stdin": {"id": 3,"op": "execute","sql": "INSERT INTO unicode_case VALUES (2,'é');"},
+       "stdout": "{\"id\":3,\"ok\":false,\"error\":{\"code\":\"LENGTH\",\"message\":\"VARCHAR character length exceeded\"}}"
+      },
+      {"step": "before_reopen","stdin": {"id": 4,"op": "execute","sql": "SELECT id, v FROM unicode_case ORDER BY id;"},"stdout": "{\"id\":4,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"é\"]]}"},
+      {"step": "create_comparison","stdin": {"id": 5,"op": "execute","sql": "CREATE TABLE unicode_compare (id BIGINT PRIMARY KEY, v VARCHAR(2));"},"stdout": "{\"id\":5,\"ok\":true}"},
+      {"step": "seed_comparison","stdin": {"id": 6,"op": "execute","sql": "INSERT INTO unicode_compare VALUES (1,'é'),(2,'é');"},"stdout": "{\"id\":6,\"ok\":true,\"affected_rows\":2}"},
+      {"step": "shutdown","stdin": {"id": 7,"op": "shutdown"},"stdout": "{\"id\":7,\"ok\":true}"}
+     ]
+    },
+    "reopen": {
+     "ready_stdout": "{\"type\":\"ready\"}",
+     "exit_code": 0,
+     "stderr": "",
+     "events": [
+      {"step": "after_reopen","stdin": {"id": 1,"op": "execute","sql": "SELECT id, v FROM unicode_case ORDER BY id;"},"stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"é\"]]}"},
+      {
+       "step": "reject_again",
+       "stdin": {"id": 2,"op": "execute","sql": "INSERT INTO unicode_case VALUES (2,'é');"},
+       "stdout": "{\"id\":2,\"ok\":false,\"error\":{\"code\":\"LENGTH\",\"message\":\"VARCHAR character length exceeded\"}}"
+      },
+      {"step": "after_rejected_retry","stdin": {"id": 3,"op": "execute","sql": "SELECT id, v FROM unicode_case ORDER BY id;"},"stdout": "{\"id\":3,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"é\"]]}"},
+      {
+       "step": "match_precomposed",
+       "stdin": {"id": 4,"op": "execute","sql": "SELECT id, v FROM unicode_compare WHERE v = 'é' ORDER BY id;"},
+       "stdout": "{\"id\":4,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"é\"]]}"
+      },
+      {
+       "step": "match_decomposed",
+       "stdin": {"id": 5,"op": "execute","sql": "SELECT id, v FROM unicode_compare WHERE v = 'é' ORDER BY id;"},
+       "stdout": "{\"id\":5,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[2,\"é\"]]}"
+      },
+      {"step": "shutdown","stdin": {"id": 6,"op": "shutdown"},"stdout": "{\"id\":6,\"ok\":true}"}
+     ]
+    }
+   },
+   "content": "输入按所列码点构造。VARCHAR(1) 只接受预组合形式，分解形式在重启前后都返回 LENGTH。重启只读回原始 U+00E9。在独立 VARCHAR(2) 表存入两种形式后，重启并按值查询，各只匹配对应行。该用例覆盖此对文本的长度、存储和等值语义。"
+  },
+  {
+   "id": "r060",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "**应能写入**：`[3.4e38, -1]`，其中 3.4e38 小于 FLT_MAX（约 3.4028e38），转换成 float32 后仍是有限值。\n\n**应被拒绝**：`[3.5e38, 0]`，其中 3.5e38 是合法且有限的十进制数，但超过 FLT_MAX，转换后变成 `+inf`。\n\n这两组故意把数值放在同一量级、只差一点点，用来确认系统判断的是“转换成 float32 后是否有限”，并非“数字看起来大就拒绝”。\n\n**排查残留时我会检查三件事**：\n\n1. **行数不变**：插入前后 `COUNT(*)` 相同，失败的那条没有占位；\n2. **按主键查不到**：失败语句使用的 id 在重启后仍然查不到，且用同一 id 再插入一条合法记录能成功，说明没有留下坏槽位或半截页；\n3. **响应是明确错误，而非静默成功**：如果返回 OK 但没写入，或写入后距离算出来是 `inf`，都算失败。",
+   "note": "运行前自主选择接近上限的对照，并提出查询和重用主键。"
+  },
+  {
+   "id": "r061",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T13:59:00+08:00",
+   "command": "wsl -e timeout 30s python3 /mnt/e/ckwjx/OceanBase-MiniVectorDB/prompt-work/review/vector-float32-boundary/check.py '[3.4e38, -1]' '[3.5e38, 0]'",
+   "stdout": "valid_insert: {\"id\":2,\"ok\":true,\"affected_rows\":1}\nbefore_overflow: {\"id\":3,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,[3.4e+38,-1]]]}\noverflow_insert: {\"id\":4,\"ok\":false,\"error\":{\"code\":\"TYPE\",\"message\":\"expected a finite float32 coordinate\"}}\nbefore_reopen: {\"id\":5,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,[3.4e+38,-1]]]}\nafter_reopen: {\"id\":1,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,[3.4e+38,-1]]]}\nfailed_id_lookup: {\"id\":2,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[]}\nreuse_id: {\"id\":3,\"ok\":true,\"affected_rows\":1}\nafter_reuse: {\"id\":4,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,[3.4e+38,-1]],[2,[3.4e+38,-1]]]}\ndistance: {\"id\":5,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,3.3999999521443642e+38],[2,3.3999999521443642e+38]]}",
+   "exit_code": 0,
+   "sql": {
+    "valid_insert": "INSERT INTO vec_boundary VALUES (1,[3.4e38, -1]);",
+    "before_overflow": "SELECT id, v FROM vec_boundary ORDER BY id;",
+    "overflow_insert": "INSERT INTO vec_boundary VALUES (2,[3.5e38, 0]);",
+    "before_reopen": "SELECT id, v FROM vec_boundary ORDER BY id;",
+    "after_reopen": "SELECT id, v FROM vec_boundary ORDER BY id;",
+    "failed_id_lookup": "SELECT id, v FROM vec_boundary WHERE id=2;",
+    "reuse_id": "INSERT INTO vec_boundary VALUES (2,[3.4e38, -1]);",
+    "after_reuse": "SELECT id, v FROM vec_boundary ORDER BY id;",
+    "distance": "SELECT id,L2_DISTANCE(v,[0,0]) AS d FROM vec_boundary ORDER BY id;"
+   },
+   "full_trace_sha256": "e3d0df93b93b2ab4011b19476458aae7b731c83239d89e42ef76621e3413b12b",
+   "content": "用 SELECT 返回行数代替题目未要求的 COUNT(*)。有限边界写入成功，超限返回 TYPE。重启后 id=2 为空，同键合法写入成功，两个 L2 距离有限。主键重用验证可见数据和唯一键行为，不证明文件内部无残余字节。"
+  },
+  {
+   "id": "r062",
+   "author_id": "p_lead",
+   "role": "human",
+   "status": "statement",
+   "source_version_id": "c11",
+   "content": "**id=1 存&#xA0;**`1.00000003`**，id=2 存&#xA0;**`1.00000001`（都写成 `[x,0]`）。\n\n**预测返回&#xA0;**`id=1`**。** float32 在 1.0 附近的间距是 2⁻²³ ≈ 1.19e-7，舍入的中点在 1.0000000596 左右；这两个数都落在 `[1.0, 1.00000006)` 这个区间里，转换后存储值都是 **1.0**，到 `[0,0]` 的距离完全相等，因此按主键升序取 id=1。\n\n这组的关键是：**字面量上 id=1 更大，存储后反而相等**。如果返回 id=2，说明它在比十进制字面量或 double 值，没有按存进去的 float32 比较；那就不符合“距离按存储后的向量计算”。\n\n核对三点：两条记录的存储值是否都读回 `1.0`、返回行与距离（都应是 1）、重启后再查一次结果是否相同。",
+   "note": "负责人自主挑选两个不同的原始字面量，预先计算舍入，并反转主键顺序以区分两种排序。"
+  },
+  {
+   "id": "r063",
+   "author_id": "p_codex_tool",
+   "executor": "p_codex_tool",
+   "role": "tool",
+   "status": "executed_pass",
+   "source_version_id": "c11",
+   "time": "2026-11-11T14:04:53+08:00",
+   "command": "wsl -e timeout 30s python3 /mnt/e/ckwjx/OceanBase-MiniVectorDB/prompt-work/review/vector-float32-boundary/rounding-topk/check.py 1.00000003 1.00000001",
+   "stdout": "stored_rows: {\"id\":3,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,[1,0]],[2,[1,0]]]}\nafter_reopen: {\"id\":1,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,[1,0]],[2,[1,0]]]}\ntopk1: {\"id\":4,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1]]}\nreopen_topk1: {\"id\":2,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1]]}\ntopk2: {\"id\":5,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1],[2,1]]}\nreopen_topk2: {\"id\":3,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1],[2,1]]}",
+   "exit_code": 0,
+   "run": {
+    "source_commit": "f6409ef0f0922a477991dedb77ae9815f7b1b077",
+    "binary_sha256": "93439d194620667c55abb8501c0a219d248b470f3e2c0254bd935ec20040a254",
+    "command": "MVD_SYNC=off /mnt/e/ckwjx/OceanBase-MiniVectorDB/perf/codex-check.ayG08Y/minivectordb --data-dir <isolated-data-dir>",
+    "time": "2026-11-11T14:04:53+08:00",
+    "inputs": {"id1": "1.00000003","id2": "1.00000001"},
+    "initial": {
+     "ready_stdout": "{\"type\":\"ready\"}",
+     "exit_code": 0,
+     "stderr": "",
+     "events": [
+      {"step": "create","stdin": {"id": 1,"op": "execute","sql": "CREATE TABLE vec_round (id BIGINT PRIMARY KEY, v VECTOR(2));"},"stdout": "{\"id\":1,\"ok\":true}"},
+      {"step": "insert","stdin": {"id": 2,"op": "execute","sql": "INSERT INTO vec_round VALUES (1,[1.00000003,0]),(2,[1.00000001,0]);"},"stdout": "{\"id\":2,\"ok\":true,\"affected_rows\":2}"},
+      {"step": "stored_rows","stdin": {"id": 3,"op": "execute","sql": "SELECT id, v FROM vec_round ORDER BY id;"},"stdout": "{\"id\":3,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,[1,0]],[2,[1,0]]]}"},
+      {
+       "step": "topk1",
+       "stdin": {"id": 4,"op": "execute","sql": "SELECT id,L2_DISTANCE(v,[0,0]) AS d FROM vec_round ORDER BY d LIMIT 1;"},
+       "stdout": "{\"id\":4,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1]]}"
+      },
+      {
+       "step": "topk2",
+       "stdin": {"id": 5,"op": "execute","sql": "SELECT id,L2_DISTANCE(v,[0,0]) AS d FROM vec_round ORDER BY d LIMIT 2;"},
+       "stdout": "{\"id\":5,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1],[2,1]]}"
+      },
+      {"step": "shutdown","stdin": {"id": 6,"op": "shutdown"},"stdout": "{\"id\":6,\"ok\":true}"}
+     ]
+    },
+    "reopen": {
+     "ready_stdout": "{\"type\":\"ready\"}",
+     "exit_code": 0,
+     "stderr": "",
+     "events": [
+      {"step": "after_reopen","stdin": {"id": 1,"op": "execute","sql": "SELECT id, v FROM vec_round ORDER BY id;"},"stdout": "{\"id\":1,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,[1,0]],[2,[1,0]]]}"},
+      {
+       "step": "reopen_topk1",
+       "stdin": {"id": 2,"op": "execute","sql": "SELECT id,L2_DISTANCE(v,[0,0]) AS d FROM vec_round ORDER BY d LIMIT 1;"},
+       "stdout": "{\"id\":2,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1]]}"
+      },
+      {
+       "step": "reopen_topk2",
+       "stdin": {"id": 3,"op": "execute","sql": "SELECT id,L2_DISTANCE(v,[0,0]) AS d FROM vec_round ORDER BY d LIMIT 2;"},
+       "stdout": "{\"id\":3,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1],[2,1]]}"
+      },
+      {"step": "shutdown","stdin": {"id": 4,"op": "shutdown"},"stdout": "{\"id\":4,\"ok\":true}"}
+     ]
+    }
+   },
+   "content": "两条输入独立换算为相同 float32 1.0（位模式 0x3f800000）。数据库读回均为 [1,0]。正常重启前后 K=1 均只返回 id=1、距离 1，K=2 依次返回 1、2，距离均为 1。假如返回 id=2，还需区分字面量路径和并列比较器错误，单个错误结果不能唯一归因。"
+  }
+ ],
+ "units": [
+  {
+   "id": "u001",
+   "chain": "过滤 TopK 反例：第一眼误判为最近行，改分组构造两条路径分叉",
+   "primary_dimension": "独立验证与质疑",
+   "record_ids": ["r003","r006","r007","r027"],
+   "tier_local": 1,
+   "evidence": {"student_evidence": {"pointer": "/records/2/content","quote": "要证明某个实现是先在全表取 K 再过滤，是我我会改数据分组"},"result_evidence": {"pointer": "/records/8/stdout","quote": "ROW\t2\t5\nEND\t1"}},
+   "verification_summary": "负责人提出把全表最近行放到过滤组之外。工具按该条件执行，输出与过滤后真值一致。"
+  },
+  {
+   "id": "u002",
+   "chain": "L2 开方：序与值分离，阈值比较必须处理",
+   "primary_dimension": "技术理解与迁移",
+   "record_ids": ["r004","r029"],
+   "tier_local": 1,
+   "evidence": {
+    "student_evidence": {"pointer": "/records/3/content","quote": "这个人的做法刚好是反的，开方的性质单调"},
+    "result_evidence": {"pointer": "/records/10/comparison","quote": "database_distance <= 5: [1, 2, 4]\nindependent_squared_distance <= 25: [1, 2, 4]\nwrong_units_squared_distance <= 5: [4]"}
+   },
+   "verification_summary": "负责人提出平方距离应与平方阈值比较。工具从数据库距离和独立平方距离分别取集合，并保留混用单位时的反例。"
+  },
+  {
+   "id": "u003",
+   "chain": "并列兜底：比较键带主键，避免 K 边界抖动",
+   "primary_dimension": "取舍与反思",
+   "record_ids": ["r005","r008","r028","r030","r031","r032","r033"],
+   "tier_local": 1,
+   "evidence": {"student_evidence": {"pointer": "/records/4/content","quote": "我认为再排序比较时就把主键带着吧"},"result_evidence": {"pointer": "/records/9/stdout","quote": "ROW\t1\t1\nEND\t1\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1"}},
+   "verification_summary": "负责人提出 K 截断边界使用距离与主键的组合键。工具保留历史近并列分歧和最新快照的一致结果。 负责人随后确认采用 Codex 提供的反转插入顺序实验。工具在两个空库运行，两个顺序均返回主键 3。此结果补充同一实例。 对同一并列实例追加 LIMIT 1 与 LIMIT 2 对照。两条记录距离均为 5，扩大 LIMIT 后两种插入顺序均返回 3、20。"
+  },
+  {
+   "id": "u004",
+   "chain": "多行 INSERT 在第二行主键冲突时的语句原子性",
+   "primary_dimension": "独立验证与质疑",
+   "record_ids": ["r042","r043","r044","r045"],
+   "tier_local": 1.5,
+   "verification_summary": "负责人独立给出预期和区分部分写入的记录。工具按该预期复核重复键错误、事务内状态、提交后状态和正常重启状态。 在原案例基础上，负责人解释了诊断用行的作用，把冲突来源从事务中已存在的主键改为同一批内部重复，并把冲突放在第三行。复测中此前成功的行保留，失败语句的两条新键都未留下。",
+   "evidence": {
+    "student_evidence": {"pointer": "/records/25/content","quote": "重复行放最后才有诊断价值——如果实现逐行写入且失败后不回滚，前面已经写入的 `7` 和 `9` 会残留"},
+    "result_evidence": {
+     "pointer": "/records/26/stdout",
+     "quote": "duplicate_batch: {\"id\":4,\"ok\":false,\"error\":{\"code\":\"DUPLICATE_KEY\",\"message\":\"duplicate primary key\"}}\nbefore_commit: {\"id\":5,\"ok\":true,\"columns\":[\"id\",\"payload\"],\"rows\":[[1,\"baseline\"]]}"
+    }
+   }
+  },
+  {
+   "id": "u005",
+   "chain": "同时更新分组和向量后的过滤 TopK 事务可见性及回滚",
+   "primary_dimension": "技术理解与迁移",
+   "record_ids": ["r046","r047"],
+   "tier_local": 1,
+   "verification_summary": "负责人自主选择新向量并计算三阶段预期，工具核对普通查询和过滤 TopK 输出。源码核对区分事务扫描与索引刷新。",
+   "evidence": {
+    "student_evidence": {"pointer": "/records/27/content","quote": "新向量用 **[1,1]**（到 [0,0] 的距离 √2≈1.41，比 id=2 的 5 和 id=3 的 6 都近）。"},
+    "result_evidence": {
+     "pointer": "/records/28/stdout",
+     "quote": "before_topk: {\"id\":5,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,5]]}\nduring_topk: {\"id\":9,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1.4142135623730951]]}\nafter_topk: {\"id\":12,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,5]]}"
+    }
+   }
+  },
+  {
+   "id": "u006",
+   "chain": "补齐同步开关对照以归因写入提速，并跨批量与文件系统复测",
+   "primary_dimension": "实验与反馈迭代",
+   "record_ids": ["r048","r049","r050","r051"],
+   "tier_local": 2,
+   "verification_summary": "负责人基于矩阵结果修正固定单次成本假设并指出跨批量与断电边界。工具按固定批量迁移到三种总量复测，并区分两种计时口径。",
+   "evidence": {
+    "student_evidence": {"pointer": "/records/31/content","quote": "“线性”只在**同一批量下**对提交次数成立；跨批量不能外推"},
+    "result_evidence": {
+     "pointer": "/records/32/stdout",
+     "quote": "100 commits: sync-on 351.669 ms; sync-off 100.060 ms; delta 251.609 ms; delta/commit 2.51609 ms\n200 commits: sync-on 681.315 ms; sync-off 200.129 ms; delta 481.186 ms; delta/commit 2.40593 ms"
+    }
+   }
+  },
+  {
+   "id": "u007",
+   "chain": "用自行构造的反例区分总体 Recall 与两组独立门槛",
+   "primary_dimension": "问题理解与自主拆解",
+   "record_ids": ["r052","r053","r054","r055"],
+   "tier_local": 2,
+   "verification_summary": "负责人看到等量反例后修正了判断，提出实际 SQL 的后过滤对照和多种子跨维度实验。实测确认误判能迁移到真库，并区分条数门槛、两组召回和具体 ANN 实现的适用边界。",
+   "evidence": {
+    "student_evidence": {"pointer": "/records/35/content","quote": "因此，问题出在池化均值这个统计量本身，与样本量比例无关。"},
+    "result_evidence": {"pointer": "/records/36/stdout","quote": "real SQL post-filter control: filtered returned 8/10, filtered Recall@10=0.80, unfiltered=1.00, pooled=0.96; cardinality FAIL, separate recall FAIL"}
+   }
+  },
+  {
+   "id": "u008",
+   "chain": "用三条 Unicode 字符串区分 VARCHAR 长度计数",
+   "primary_dimension": "独立验证与质疑",
+   "record_ids": ["r056","r057","r058","r059"],
+   "tier_local": 2,
+   "verification_summary": "负责人自主设计可区分三种计数口径的输入，并加入超限对照。工具核对编码长度、实际插入和重启状态。 负责人把长度实验迁移到预组合和分解形式，解释显示相同不代表码点相同，并给出重启重验与等值比较边界。工具执行并核对两种列长度。",
+   "evidence": {
+    "student_evidence": {"pointer": "/records/39/content","quote": "这两个字符串在屏幕上完全一样，但码点序列不同"},
+    "result_evidence": {
+     "pointer": "/records/40/stdout",
+     "quote": "match_precomposed: {\"id\":4,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"é\"]]}\nmatch_decomposed: {\"id\":5,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[2,\"é\"]]}"
+    }
+   }
+  },
+  {
+   "id": "u009",
+   "chain": "有限十进制字面量转 float32 的溢出边界与失败主键重用",
+   "primary_dimension": "独立验证与质疑",
+   "record_ids": ["r060","r061","r062","r063"],
+   "tier_local": 2,
+   "verification_summary": "负责人选同量级边界值，预测错误并提出重启后主键重用；工具验证响应、行数、重启和距离。 负责人把验证从溢出迁移到有限值舍入，设计原始字面量和主键顺序相反的用例。复测存储值、距离与正常重启后的 TopK，说明仅看字面量无法得到正确真值。",
+   "evidence": {
+    "student_evidence": {"pointer": "/records/43/content","quote": "字面量上 id=1 更大，存储后反而相等"},
+    "result_evidence": {
+     "pointer": "/records/44/stdout",
+     "quote": "topk2: {\"id\":5,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1],[2,1]]}\nreopen_topk2: {\"id\":3,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1],[2,1]]}"
+    }
+   }
+  }
+ ],
+ "limitations": [
+  "官方首批公开用例可用于本地核对 SQL 与预期结果。完整正式驱动、通信细节、隐藏用例和性能基线未用于本次本地复测。",
+  "r003–r006 为队友提供的负责人口述原文，保留原有口语和笔误。r002 是当时的 Agent 草稿。",
+  "r007–r008 是工具独立复测。现有材料未记录学生参与这两次复测后的判断，因此三个独立实例仍标为 0.5 档。",
+  "历史 c4 对照通过实际二进制摘要定位。c7 通过冻结清单和二进制摘要定位。",
+  "本轮 A/B 的写入内存峰值中位 8.48→9.67 MB，查询峰值约 14.3 MB，两组相近。写入内存差异原因未验证。",
+  "旧聚类试验查询数少于旧均匀试验。等条件复测时两种数据过滤组都有局部收益，但只有约 12.5% 选择率一档，整组均未达 15% 门槛。",
+  "官方公开 20/20 为本地 Docker 自测。R7 另有平台正式准入通过记录；Prompt 更新版还未正式提测。",
+  "READY 问题由 Codex 和官方工具复现。最终归并问题由 Codex 复现、DSH 修复并复测。保留负责人的两条实际请求作为背景。",
+  "50% 过滤只做了正确性自测，未进行完整性能 A/B。",
+  "R9 的均匀写入峰值有约 0.81 MiB 中位上浮，且本地缺少有效 cgroup I/O 统计。R9 的正式成绩未验证。",
+  "负责人对 r027–r029 输出的解释与后续决定尚未采集。三条验证由 Codex 工具执行。"
+ ],
+ "historical_context": {
+  "note": "保留 R8/R9 的历史运行摘要及 Agent 分析。原状态随原记录保留。现存材料未能为这些记录核实对应的人类技术判断或全部原始执行字段。",
   "source_versions": [
-    {
-      "id": "c7",
-      "branch": "2026-competition-round2",
-      "upstream_base_commit": "c842a368c3394748d0499386c18f6b465242e141",
-      "dirty": true,
-      "manifest_sha256": "b14397e46c831583d808117cb0416ab948bd68308444ad2706f8af8747f5bd27",
-      "windows_binary_sha256": "041899ecbe97b6c136b856e5099472a389ccf6b1d667731452ce973d6a6433b1",
-      "note": "c7 冻结源码清单标识。本地二进制由该版本构建，官方基线提交仅用于说明源码起点。"
-    },
-    {
-      "id": "c8",
-      "branch": "2026-competition-round2",
-      "commit": "229d9ff2580c8c8b2230f428391e4d5691bb5698",
-      "dirty": false,
-      "image_id": "sha256:7beb54b876bc534d877d9a30b4347eef841ef8684f5bd0d49536c9ab620696ae",
-      "linux_binary_sha256": "f99af144556fe7f6ed04f21d27d03b3719c73e0ed52f24b7064a82059e008778",
-      "note": "R8 最终保留 R7 性能实现；R8 候选仅存于 .worktrees/r8，未合入；conversation.json 待随最终提交一起提交。"
-    },
-    {
-      "id": "c9",
-      "branch": "2026-competition-round2",
-      "base_commit": "229d9ff2580c8c8b2230f428391e4d5691bb5698",
-      "tested_patch_sha256": "4db746c41ced732f39fc19d2114d15423448204cfb97543b9e0768ccc6d4e0ba",
-      "image_id": "sha256:a11d9f60f75f82c200ae097b4e35ce7de33a0450636327f6ded3277501e9de92",
-      "linux_binary_sha256": "8c1611851cab243a6233469d3ea5ee50fa76d55cd331f078269ac440133f3629",
-      "note": "R9 实测镜像对应 R7 加单一 coordinate() 补丁；R8 候选未合入。"
-    }
+   {
+    "id": "c8",
+    "branch": "2026-competition-round2",
+    "commit": "229d9ff2580c8c8b2230f428391e4d5691bb5698",
+    "dirty": false,
+    "image_id": "sha256:7beb54b876bc534d877d9a30b4347eef841ef8684f5bd0d49536c9ab620696ae",
+    "linux_binary_sha256": "f99af144556fe7f6ed04f21d27d03b3719c73e0ed52f24b7064a82059e008778",
+    "note": "R8 最终保留 R7 性能实现；R8 候选仅存于 .worktrees/r8，未合入；conversation.json 待随最终提交一起提交。"
+   },
+   {
+    "id": "c9",
+    "branch": "2026-competition-round2",
+    "base_commit": "229d9ff2580c8c8b2230f428391e4d5691bb5698",
+    "tested_patch_sha256": "4db746c41ced732f39fc19d2114d15423448204cfb97543b9e0768ccc6d4e0ba",
+    "image_id": "sha256:a11d9f60f75f82c200ae097b4e35ce7de33a0450636327f6ded3277501e9de92",
+    "linux_binary_sha256": "8c1611851cab243a6233469d3ea5ee50fa76d55cd331f078269ac440133f3629",
+    "note": "R9 实测镜像对应 R7 加单一 coordinate() 补丁；R8 候选未合入。"
+   }
   ],
   "records": [
-    {
-      "id": "r001",
-      "author_id": "p_lead",
-      "role": "human",
-      "time": "2026-11-09T14:11:27+08:00",
-      "status": "planned",
-      "content": "这个我没有决策，由你拟定，符合大赛题目要求即可",
-      "note": "委托 agent 拟定的原话。它记录了真实交互，但不构成对技术结论的独立判断，不作为学习证据计分。"
-    },
-    {
-      "id": "r002",
-      "author_id": "p_agent",
-      "role": "agent",
-      "time": "2026-11-09T14:15:00+08:00",
-      "status": "planned",
-      "content": "【agent 草稿，未执行、未经负责人认领】过滤 TopK 用例 F1：过滤 grp='B' 后候选为 id=2（距离 5）、id=3（距离 10）、id=4（距离 5）；K=1 时最小距离为 5，id=2 与 id=4 并列，按主键升序应取 id=2。若实现先在全表取 TopK 再过滤，全表第一名是 id=1（距离 0），过滤后得到空集，因此该算例能区分两种实现。变体：把 id=4 的插入顺序提前到 id=2 之前、K=2，期望顺序仍为 id=2、id=4，用于暴露并列未按主键兜底的实现。",
-      "note": "agent 生成的分析，按规则不证明学生理解；不得改写为负责人原话。"
-    },
-    {
-      "id": "r003",
-      "author_id": "p_lead",
-      "role": "human",
-      "time": "2026-11-09T14:56:00+08:00",
-      "status": "statement",
-      "content": "第一眼觉得应该是id=1，距离是0，查了结果后才晓得一开始只去注意到离查询点最近，没看条件。要证明某个实现是先在全表取 K 再过滤，是我我会改数据分组，id=1的全去A组，让B组的过滤掉，这样先取后筛和先筛后取指向的就不是同一行。只改k没用，k变化还是有可能给出同一种结果，让两条路径的目标行不同，才会有两种结果。"
-    },
-    {
-      "id": "r004",
-      "author_id": "p_lead",
-      "role": "human",
-      "time": "2026-11-09T14:56:00+08:00",
-      "status": "statement",
-      "content": "这个人的做法刚好是反的，开方的性质单调，结果里面输出的是距离，是这个列，25和5是两个值，开方影响的是输出，只是关心排序，那么值旧不重要，总之最后要么先把域值平方，要么先开方再比。"
-    },
-    {
-      "id": "r005",
-      "author_id": "p_lead",
-      "role": "human",
-      "time": "2026-11-09T14:56:00+08:00",
-      "status": "statement",
-      "content": "我认为再排序比较时就把主键带着吧，形成一个（距离，主键）的比较键值对，如果距离相同时，先后就看谁先被扫到，取TopK时，第n和第n-1并列，进堆的不一定是我所想要的，比较器还是要多写一层，比较类型正确即可，别让字符串比较，最后10还排在了2前面"
-    },
-    {
-      "id": "r006",
-      "author_id": "p_lead",
-      "role": "human",
-      "time": "2026-11-09T15:01:14+08:00",
-      "status": "statement",
-      "content": "不过滤的集合去取TopK根本就是错的，回溯性和查找不方便，查找TopK的命中概率全看运气"
-    },
-    {
-      "time": "2026-11-09T16:58:00+08:00",
-      "command": "minivectordb.exe --data-dir <isolated-data-dir> --mode exact",
-      "stdin": "CREATE TABLE docs (id BIGINT PRIMARY KEY, grp VARCHAR(8), e VECTOR(2));\nINSERT INTO docs VALUES (4,'B',[0,5]),(3,'B',[6,8]),(1,'A',[0,0]),(2,'B',[3,4]);\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs ORDER BY distance LIMIT 1;\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs WHERE grp='B' ORDER BY distance LIMIT 1;\nSELECT id,L2_DISTANCE(e,[0,0]) AS distance FROM docs WHERE grp='B' ORDER BY distance LIMIT 2;\n",
-      "stdout": "READY\nOK\t0\nOK\t4\nRESULT\tid\tdistance\nROW\t1\t0\nEND\t1\nRESULT\tid\tdistance\nROW\t2\t5\nEND\t1\nRESULT\tid\tdistance\nROW\t2\t5\nROW\t4\t5\nEND\t2\n",
-      "stderr": "",
-      "exit_code": 0,
-      "id": "r007",
-      "author_id": "p_codex_tool",
-      "executor": "p_codex_tool",
-      "role": "tool",
-      "status": "executed_pass",
-      "source_version_id": "c7",
-      "content": "按 r003 提到的分组思路构造输入并真实运行。全表最近行为 id=1，分组过滤后 K=1 返回 id=2，K=2 时两个同距行按主键顺序返回 id=2、id=4。输出中的距离为 5，与二维欧氏距离相符。",
-      "note": "由 Codex 本地工具执行。stdout 是本地程序原始输出，临时数据目录路径已替换为占位。学生发言和工具执行分别记录。"
-    },
-    {
-      "time": "2026-11-09T16:58:00+08:00",
-      "command": "minivectordb.exe --data-dir <isolated-data-dir> --mode exact",
-      "stdin": "CREATE TABLE t (id BIGINT PRIMARY KEY, e VECTOR(8));\nINSERT INTO t VALUES\n  (1,[1,0,3.725290298461914e-09,0,0,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]),\n  (2,[1,0,0,0,3.725290298461914e-09,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]);\nCREATE VECTOR INDEX ix ON t(e);\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nBEGIN;\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nROLLBACK;",
-      "stdout": "READY\nOK\t0\nOK\t2\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1\nOK\t0\n",
-      "stderr": "",
-      "exit_code": 0,
-      "id": "r008",
-      "author_id": "p_codex_tool",
-      "executor": "p_codex_tool",
-      "role": "tool",
-      "status": "executed_pass",
-      "source_version_id": "c7",
-      "content": "用同一组近并列输入比较历史 c4 与冻结 c7。c4 在索引路径返回 id=2，在事务扫描路径返回 id=1。c7 两条路径都返回 id=1。此复测记录对应 r005 所讨论的 TopK 截断边界。",
-      "note": "由 Codex 本地工具执行。stdout 是本地程序原始输出，临时数据目录路径已替换为占位。学生发言和工具执行分别记录。",
-      "historical_comparison": {
-        "command": "minivectordb.exe --data-dir <isolated-data-dir> --mode exact",
-        "stdin": "CREATE TABLE t (id BIGINT PRIMARY KEY, e VECTOR(8));\nINSERT INTO t VALUES\n  (1,[1,0,3.725290298461914e-09,0,0,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]),\n  (2,[1,0,0,0,3.725290298461914e-09,3.725290298461914e-09,1.0244548320770264e-08,1.0244548320770264e-08]);\nCREATE VECTOR INDEX ix ON t(e);\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nBEGIN;\nSELECT id,L2_DISTANCE(e,[0,0,0,0,0,0,0,0]) AS d FROM t ORDER BY d LIMIT 1;\nROLLBACK;",
-        "stdout": "READY\nOK\t0\nOK\t2\nOK\t0\nRESULT\tid\td\nROW\t2\t1\nEND\t1\nOK\t0\nRESULT\tid\td\nROW\t1\t1\nEND\t1\nOK\t0\n",
-        "stderr": "",
-        "exit_code": 0,
-        "exe_sha256": "b1d09c48922607d341c4d3c0e516a835b03a94a21f6ea631acdf145cceb2e298",
-        "version": "c4",
-        "expected_to_expose_regression": true
-      }
-    },
-    {
-      "id": "r009",
-      "author_id": "p_agent",
-      "role": "agent",
-      "time": "2026-11-10",
-      "status": "context",
-      "content": "R8 背景（agent 整理，非负责人原话）：目标是让性能与 Agent Prompt 两项都有可核验改进；性能按官方 JSONL 形态在本地复测，榜单名次只用于排优先级，本地结果不换算正式得分。本轮只改过滤精确路径，验收线是主要负载的 JSONL 查询中位耗时至少下降 15%；未达则保留 R7，并把候选与放弃依据交负责人。",
-      "note": "由 agent 根据 R8 指示整理，不作为学生证据，只用于给 r010–r016 提供上下文。"
-    },
-    {
-      "id": "r010",
-      "author_id": "p_codex_agent",
-      "role": "agent",
-      "time": "2026-11-10",
-      "status": "suggested_prediction",
-      "content": "Codex 在 A/B 前建议区分过滤选择率：12.5% 时可能小幅受益或持平，需先确认实际执行路径；50% 时可能更容易摊薄批处理准备开销；无过滤组预计无稳定变化。验收同时看分组结果、真值和整组 JSONL 耗时。",
-      "note": "内容来自 Codex 的实验前建议。没有可核验的负责人独立预测原文。50% 仅做正确性测试，未做完整性能 A/B。"
-    },
-    {
-      "id": "r011",
-      "author_id": "p_tool",
-      "role": "tool",
-      "time": "2026-11-10",
-      "status": "executed_pass",
-      "content": "本地进程探针（不含 docker/JSONL 传输开销），10,000 行×128 维，每轮 300 条过滤 + 300 条无过滤 TopK=10，R7 与候选交替 3 轮：R7 过滤中位 0.2765 ms，候选 0.2285 ms；逐轮比值 0.804/0.825/0.898，中位约 0.826（-17.4%），最好一轮 -19.6%。无过滤 R7 0.2451 ms、候选 0.2562 ms，比值 0.981/1.025/1.079，在噪声内。",
-      "note": "命令见 build/r8/scripts/ab_local_probe.sh；原始数据 build/r8/evidence/local-probe-ab.jsonl。"
-    },
-    {
-      "id": "r012",
-      "author_id": "p_tool",
-      "role": "tool",
-      "time": "2026-11-10",
-      "status": "executed_pass",
-      "content": "命令：python3 tests/benchmark_jsonl.py --image mvd-r8:r7-base --image mvd-r8:candidate --rows 10000 --queries 1000 --dimensions 128 --k 10 --batch 100 --rounds 6 --alternate-order --output build/r8/ab-r7-candidate-6\n镜像：r7-base sha256:7beb54b8…（binary f99af144…）；candidate sha256:fc12a894…（binary 8be1a74b…）。\n负载：每轮先写 10,000 行（100 行/批），再 500 条过滤 + 500 条无过滤 TopK=10 查询；6 轮交替顺序。所有轮 verified=true，Recall@10 两组均 1.0，journal 均为 5,491,470 B。\nR7 中位：写入 389.5942 ms；过滤组总 338.151 ms（每查询中位 0.6511）；无过滤组总 280.573 ms（0.5423）；索引准备 4.915 ms。\n候选中位：写入 388.4241 ms；过滤组总 278.060 ms（0.5465）；无过滤组总 265.951 ms（0.5231）；索引准备 2.0195 ms。\n结果：过滤组总 338.151→278.060 ms（-17.8%），每查询中位 0.6511→0.5465 ms（-16.1%）；两组合计 618.7→544.0 ms（-12.1%）。\n过滤组逐轮总耗时比 0.767/0.805/0.800/0.847/0.875/0.849，中位 0.826（-17.4%）。无过滤组逐轮 0.892/0.927/0.914/0.984/0.999/0.991，中位 0.956；该路径代码未改，差异按漂移/噪声记录，不作为收益。两组合计逐轮 0.823/0.861/0.852/0.909/0.932/0.914；后 3 轮约 -9%。写入逐轮 1.095/0.974/0.974/0.996/0.999/1.001，无稳定变化；写入内存峰值中位 8,482,816→9,668,608 B，查询峰值约 14.3 MB 两组相近。",
-      "note": "原始结果 build/r8/ab-r7-candidate-6/result.json；日志 build/r8/evidence/ab-r7-candidate-6.log。"
-    },
-    {
-      "id": "r013",
-      "author_id": "p_codex_agent",
-      "role": "agent",
-      "time": "2026-11-10",
-      "status": "review_analysis",
-      "content": "Codex 复核：过滤组单条中位耗时下降 16.1%，整组下降 12.1%，后 3 轮约下降 9%。收益集中在过滤组，整组实测未达到预定 15% 门槛。建议保留 R7，候选和实验记录留档。最终执行记录见 r021。",
-      "note": "这是 Codex 对实测的解释和建议。负责人没有提供可引用的独立技术解释原文。"
-    },
-    {
-      "id": "r014",
-      "author_id": "p_tool",
-      "role": "tool",
-      "time": "2026-11-10",
-      "status": "executed_pass",
-      "content": "命令：python3 tests/benchmark_jsonl.py --image mvd-r8:r7-base --image mvd-r8:candidate --rows 10000 --queries 200 --dimensions 128 --k 10 --batch 100 --rounds 3 --alternate-order --clustered --selectivity 0.125 --output build/r8/migration-clustered\n聚类生成：16 个中心，点=中心+U(-0.05,0.05)，按 12.5%/87.5% 随机分到 category 0/1；100 条过滤 + 100 条无过滤查询。所有轮 verified=true，Recall@10 两组均 1.0，journal 均为 5,491,470 B。\nR7 中位：写入 608.7385 ms；过滤组总 63.769 ms（0.6230）；无过滤 58.085 ms（0.5610）；索引准备 19.172 ms。候选中位：写入 576.2024 ms；过滤组总 63.086 ms（0.6048）；无过滤 61.759 ms（0.5962）；索引准备计时出现负值，该指标无效，不作比较。\n结果：过滤组总 63.769→63.086 ms（-1.1%），每查询中位 0.6230→0.6048 ms（-2.9%）；两组合计 121.854→124.845 ms（+2.5%）。\n过滤组逐轮 -5.0%/-5.8%/+1.4%；无过滤组逐轮 +8.3%/-0.5%/+7.5%。",
-      "note": "原始结果 build/r8/migration-clustered/result.json；日志 build/r8/evidence/migration-clustered.log。"
-    },
-    {
-      "id": "r015",
-      "author_id": "p_codex_agent",
-      "role": "agent",
-      "time": "2026-11-10",
-      "status": "review_analysis",
-      "content": "Codex 复核：在 12.5% 过滤的聚类迁移实验中，过滤组单条中位耗时只下降约 3%，逐轮结果有正有负，无过滤组单条中位耗时上升约 6%，两组合计耗时上升 2.5%。这三轮结果不足以把均匀数据上的收益外推到聚类负载，也不足以将差异唯一归因于数据分布。",
-      "note": "这是 Codex 对聚类实测的解释，不作为负责人发言。r016 的 UPDATE/DELETE 回归验证结果正确性，不衡量修改后的查询性能。"
-    },
-    {
-      "id": "r016",
-      "author_id": "p_tool",
-      "role": "tool",
-      "time": "2026-11-10",
-      "status": "executed_pass",
-      "content": "命令：python3 tests/selftest.py --exe build/r8/final-minivectordb （R7 最终镜像二进制）与 build/r8/candidate-image-minivectordb（候选镜像二进制）；同一套 28 项用例。新增 test_filtered_batch_selectivity_matrix_against_oracle：1,536 行×8 维，均匀/聚类两表，0%/1%/12.5%/50%/100% 选择率，含重复向量与 K>匹配数；与独立 Python oracle 比对 id、顺序、距离，并把索引路径与事务扫描路径的距离字符串逐字符比对。新增 test_filtered_batch_after_mutations_matches_oracle：1,536 行、8 组、g=3 过滤，覆盖 UPDATE/DELETE/ROLLBACK/重插。\n结果：28/28 通过；UPDATE/DELETE/ROLLBACK/重插后，过滤 TopK 与独立 oracle 的 id、顺序、距离一致，索引路径与事务扫描路径的距离字符串逐字符相同。（R7 用时 104.869 s，候选用时 108.801 s（复跑）；12.5%/50%/100% 命中候选批处理门限，1%/0% 走标量路径。）",
-      "note": "最终二进制取自 mvd-r8:final（R7）与 mvd-r8:candidate；候选未合入。"
-    },
-    {
-      "id": "r017",
-      "author_id": "p_lead",
-      "role": "human",
-      "time": "2026-11-10",
-      "status": "statement",
-      "content": "然后现在官方仓库好像又更新了，你快去看看",
-      "note": "负责人推动核查官方仓库的原话；文本 READY 被拒的复现与技术判断由 Codex/官方工具完成，不计为学生独立技术证据。"
-    },
-    {
-      "id": "r018",
-      "author_id": "p_tool",
-      "role": "tool",
-      "time": "2026-11-10",
-      "status": "executed_pass",
-      "content": "官方 protocol_check（固定提交 f4d4e266…）：修复前用同一工具复现文本 READY 导致的 invalid JSON response；默认改为 JSONL 后，--handshake-only 与 --case sql_crud 通过。本轮最终镜像 mvd-r8:final（=r7-base，binary f99af144…）复跑 handshake PASS、sql_crud PASS、全量公开 20/20 PASS。归属：复现与验证由 Codex/官方工具执行。",
-      "note": "负责人推动核查的原话见 r017；本条只记录工具结果，不写成负责人技术判断。"
-    },
-    {
-      "id": "r019",
-      "author_id": "p_lead",
-      "role": "human",
-      "time": "2026-11-10",
-      "status": "statement",
-      "content": "欧克，给出提示词我让dsh修",
-      "note": "负责人推动修复的原话。Codex 独立复现故障，DSH 实施修复并复测；本条不计为学生独立技术证据。"
-    },
-    {
-      "id": "r020",
-      "author_id": "p_tool",
-      "role": "tool",
-      "time": "2026-11-10",
-      "status": "executed_pass",
-      "content": "R7 报告 build/r7-freeze-20261110-1238/REPORT.md：4,000 行×约 1 KiB，客户端在成功前缀后把最终归并的 run-11.tmp/run-12.tmp 各截断 1 字节；旧实现收到完整 JSON、ok=true、reported_rows=3,987（应 4,000）、exit_code=0，stderr 为 IO: corrupt sort spill file (response already started, JSON object closed)，下一请求仍正常服务。修复后不补闭合字节、不写第二个 JSON、stderr 诊断、退出码非 0、停止后续请求；新增 Linux 用例 test_jsonl_final_merge_read_failure_aborts_session 断言无完整 ok:true、后续请求不再被服务、journal 未变、.sort-tmp 清理、重启 4,000 行一致。归属：Codex 独立复现，DSH 实施修复并复测。",
-      "note": "负责人推动修复的原话见 r019；本条只记录工具结果，不写成负责人技术判断。"
-    },
-    {
-      "id": "r021",
-      "author_id": "p_tool",
-      "role": "tool",
-      "time": "2026-11-10",
-      "status": "executed",
-      "content": "按本轮冻结决定（取舍分析见 r013），最终源码保持 R7 提交 229d9ff2580c8c8b2230f428391e4d5691bb5698；R8 候选只存在于 .worktrees/r8，未合并、未提交、未推送。最终镜像 mvd-r8:final 与 r7-base 同一 image id sha256:7beb54b8…，二进制 f99af144…。官方验证：handshake/sql_crud/全量公开 20/20 通过；自测 R7 与候选各 28/28；R7 源码已通过 2026-11-10 12:55 的正式功能准入。仅更新 Prompt 的本地版本尚未正式提测。",
-      "note": "最终冻结时的执行记录。R7 正式状态来自负责人提供的评测截图。"
-    },
-    {
-      "id": "r022",
-      "author_id": "p_tool",
-      "role": "tool",
-      "time": "2026-11-10",
-      "status": "executed_pass",
-      "content": "DSH 复测：冻结 R7（镜像 7beb54b8…，二进制 f99af144…）与 R8（镜像 fc12a894…，二进制 8be1a74b…），均匀和聚类均采用 10,000×128、约 12.5% 过滤行选择率、每轮 500 条过滤与 500 条无过滤查询，K=10，种子 20261109，每种数据交替 A/B 4 轮。\n均匀数据：过滤组 446.406→409.371 ms（-8.30%）；无过滤组 384.288→383.311 ms（-0.25%）；整组 826.742→794.215 ms（-3.93%）。\n聚类数据：过滤组 459.826→416.299 ms（-9.47%）；无过滤组 387.953→386.935 ms（-0.26%）；整组 848.598→802.094 ms（-5.48%）。\n两种数据合计 16 个镜像轮次、16,000 条测量查询，均 verified=true，两个查询组 Recall@10=1.0，journal 均为 5,491,470 B。中位数按各轮耗时重算，整组使用每轮两组耗时之和再取中位数。",
-      "note": "原始记录为 build/r8-retest-20261110-1915/uniform-result.json 和 clustered-result.json。命令见同目录 RETEST.md；使用 tests/benchmark_jsonl.py 与参数 --rows 10000 --queries 1000 --dimensions 128 --k 10 --batch 100 --seed 20261109 --rounds 4 --alternate-order --selectivity 0.125，聚类额外使用 --clustered。"
-    },
-    {
-      "id": "r023",
-      "author_id": "p_codex_agent",
-      "role": "agent",
-      "time": "2026-11-10",
-      "status": "review_analysis",
-      "content": "旧聚类试验的约 3% 是 200 条查询下的过滤组单条中位耗时改善，新试验的约 9% 是 1,000 条查询下的过滤组总耗时改善。两者对应不同负载与统计口径，保留为各自场景的测量。等条件复测下两种数据的过滤组都有局部收益，整组分别仅下降 3.93% 和 5.48%，未达 15% 门槛。旧均匀 8 类构造的附加复测也未复现最初的 17.8% 过滤组收益。现有证据不足以把差异单独归因于数据分布或查询量；维持 R7，R8 留档。",
-      "note": "Codex 根据原始逐轮数据的复核意见，不作为学生证据。旧聚类实测见 r014，新实测见 r022。"
-    },
-    {
-      "id": "r024",
-      "author_id": "p_tool",
-      "role": "tool",
-      "time": "2026-11-10",
-      "status": "executed",
-      "content": "DSH 对 R7 做 JSONL 分段测量：批写墙钟约 413.4 ms，其中向量字面量解析 128.74 ms，fdatasync 135.47 ms。决定测试普通十进制 float32 转换快路径，保留 journal、同步和提交确认语义。隔离微基准共 1,280,000 个坐标，strtof 51.06 ns/坐标、from_chars 19.47 ns/坐标，位模式零差异；该倍率只适用于转换微基准。",
-      "note": "测量与微基准见 build/r8-profile/REPORT.md。过滤侧逐行插桩有额外开销。"
-    },
-    {
-      "id": "r025",
-      "author_id": "p_tool",
-      "role": "tool",
-      "time": "2026-11-10",
-      "status": "executed_pass",
-      "content": "DSH 实施 R9，仅修改 src/sql.cpp 的 coordinate()：from_chars 成功、完整消费且结果有限时使用快路径，其余保持原 strtof 检查。GCC 14.2 差分覆盖 2,816,057 个坐标和 48 个实际 SQL 步骤，零差异。R7/R9 冻结镜像在两种数据上各做 6 轮交替 JSONL A/B。均匀批写中位 416.003→370.494 ms（-10.94%，5/6 轮更快）；聚类 720.818→628.004 ms（-12.88%，6/6 轮更快）。两组查询未见稳定退化，Recall@10 均为 1.0，重启后内容校验通过。最终镜像通过握手、sql_crud 和全部 20 个公开用例（95 条 SQL），自测 26/26，定向回归 15/15。",
-      "note": "原始差分、逐轮结果和官方工具记录见 build/r9-final/REPORT.md、ab-summary.json、official-acceptance.json。"
-    },
-    {
-      "id": "r026",
-      "author_id": "p_codex_agent",
-      "role": "agent",
-      "time": "2026-11-10",
-      "status": "review_analysis",
-      "content": "Codex 复核：均匀数据的独立 3 轮筛查只快 4.70%，扩展至 6 轮后的中位改进超过本地 8% 门槛。查询无稳定退化，但均匀写峰值中位数增加约 0.81 MiB，聚类写峰值下降，I/O 因 WSL2 cgroup v1 未取到可用统计。建议整合 R9，R8 留档。这些是本地验证，不能换算为正式性能分。",
-      "note": "本条是 Codex 的分析，不作为新增学生独立计分证据。"
-    }
+   {"id": "r017","author_id": "p_lead","role": "human","time": "2026-11-10","status": "statement","content": "然后现在官方仓库好像又更新了，你快去看看","note": "负责人推动核查官方仓库的原话；文本 READY 被拒的复现与技术判断由 Codex/官方工具完成，不计为学生独立技术证据。"},
+   {
+    "id": "r018",
+    "author_id": "p_tool",
+    "role": "tool",
+    "time": "2026-11-10",
+    "status": "executed_pass",
+    "content": "官方 protocol_check（固定提交 f4d4e266…）：修复前用同一工具复现文本 READY 导致的 invalid JSON response；默认改为 JSONL 后，--handshake-only 与 --case sql_crud 通过。本轮最终镜像 mvd-r8:final（=r7-base，binary f99af144…）复跑 handshake PASS、sql_crud PASS、全量公开 20/20 PASS。归属：复现与验证由 Codex/官方工具执行。",
+    "note": "负责人推动核查的原话见 r017；本条只记录工具结果，不写成负责人技术判断。"
+   },
+   {"id": "r019","author_id": "p_lead","role": "human","time": "2026-11-10","status": "statement","content": "欧克，给出提示词我让dsh修","note": "负责人推动修复的原话。Codex 独立复现故障，DSH 实施修复并复测；本条不计为学生独立技术证据。"},
+   {
+    "id": "r020",
+    "author_id": "p_tool",
+    "role": "tool",
+    "time": "2026-11-10",
+    "status": "executed_pass",
+    "content": "R7 报告 build/r7-freeze-20261110-1238/REPORT.md：4,000 行×约 1 KiB，客户端在成功前缀后把最终归并的 run-11.tmp/run-12.tmp 各截断 1 字节；旧实现收到完整 JSON、ok=true、reported_rows=3,987（应 4,000）、exit_code=0，stderr 为 IO: corrupt sort spill file (response already started, JSON object closed)，下一请求仍正常服务。修复后不补闭合字节、不写第二个 JSON、stderr 诊断、退出码非 0、停止后续请求；新增 Linux 用例 test_jsonl_final_merge_read_failure_aborts_session 断言无完整 ok:true、后续请求不再被服务、journal 未变、.sort-tmp 清理、重启 4,000 行一致。归属：Codex 独立复现，DSH 实施修复并复测。",
+    "note": "负责人推动修复的原话见 r019；本条只记录工具结果，不写成负责人技术判断。"
+   }
   ],
-  "units": [
-    {
-      "id": "u001",
-      "chain": "过滤 TopK 反例：第一眼误判为最近行，改分组构造两条路径分叉",
-      "primary_dimension": "独立验证与质疑",
-      "record_ids": [
-        "r003",
-        "r006"
-      ],
-      "tier_local": 0.5,
-      "evidence": {
-        "student_evidence": {
-          "pointer": "/records/2/content",
-          "quote": "要证明某个实现是先在全表取 K 再过滤，是我我会改数据分组"
-        }
-      }
-    },
-    {
-      "id": "u002",
-      "chain": "L2 开方：序与值分离，阈值比较必须处理",
-      "primary_dimension": "技术理解与迁移",
-      "record_ids": [
-        "r004"
-      ],
-      "tier_local": 0.5,
-      "evidence": {
-        "student_evidence": {
-          "pointer": "/records/3/content",
-          "quote": "这个人的做法刚好是反的，开方的性质单调"
-        }
-      }
-    },
-    {
-      "id": "u003",
-      "chain": "并列兜底：比较键带主键，避免 K 边界抖动",
-      "primary_dimension": "取舍与反思",
-      "record_ids": [
-        "r005"
-      ],
-      "tier_local": 0.5,
-      "evidence": {
-        "student_evidence": {
-          "pointer": "/records/4/content",
-          "quote": "我认为再排序比较时就把主键带着吧"
-        }
-      }
-    }
-  ],
-  "limitations": [
-    "官方首批公开用例可用于本地核对 SQL 与预期结果。完整正式驱动、通信细节、隐藏用例和性能基线未用于本次本地复测。",
-    "r003–r006 为队友提供的负责人口述原文，保留原有口语和笔误。r002 是当时的 Agent 草稿。",
-    "r007–r008 是工具独立复测。现有材料未记录学生参与这两次复测后的判断，因此三个独立实例仍标为 0.5 档。",
-    "历史 c4 对照通过实际二进制摘要定位。c7 通过冻结清单和二进制摘要定位。",
-    "本轮 A/B 的写入内存峰值中位 8.48→9.67 MB，查询峰值约 14.3 MB，两组相近。写入内存差异原因未验证。",
-    "旧聚类试验查询数少于旧均匀试验。等条件复测时两种数据过滤组都有局部收益，但只有约 12.5% 选择率一档，整组均未达 15% 门槛。",
-    "官方公开 20/20 为本地 Docker 自测。R7 另有平台正式准入通过记录；Prompt 更新版还未正式提测。",
-    "READY 问题由 Codex 和官方工具复现。最终归并问题由 Codex 复现、DSH 修复并复测。保留负责人的两条实际请求作为背景。",
-    "50% 过滤只做了正确性自测，未进行完整性能 A/B。",
-    "R9 的均匀写入峰值有约 0.81 MiB 中位上浮，且本地缺少有效 cgroup I/O 统计。R9 的正式成绩未验证。"
-  ]
+  "archive": {
+   "sha256": "0ba6b16417489b6bfd3f53df51dbf9a210c3c11b379bf4ee534928bd294b6d7a",
+   "path": "prompt-work/review/vector-float32-boundary/rounding-topk/historical-context-archive.json",
+   "note": "保留两条人类原话和关联背景，其他不参与评分的 R8/R9 工具和 Agent 历史摘要归档。现有学习实例与引用未变。"
+  }
+ }
 }
