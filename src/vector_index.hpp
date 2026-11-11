@@ -26,9 +26,8 @@ namespace mvd {
 // contiguous, so the sweep reads one sequential stream and subtracts and
 // accumulates eight dimensions per instruction. The resulting float32 squared
 // distance is tested against a running threshold immediately, and only survivors
-// are re-scored with the scalar double summation the SQL evaluator uses, so the
-// emitted order equals the exact order as long as the true top-K lies inside the
-// (much larger) survivor set.
+// are re-scored with the scalar double summation the SQL evaluator uses. If
+// the float32 cutoff cannot rule out discarded rows, scan in double instead.
 //
 // Approximate queries keep the median-partitioned depth-first search.
 class VectorIndex {
@@ -41,7 +40,8 @@ public:
             if (auto* text = std::get_if<std::string>(&v)) bytes += text->capacity() + 1;
             if (auto* vec = std::get_if<Vector>(&v)) bytes += vec->capacity() * sizeof(float);
         }
-        bytes += sizeof(Row);
+        bytes += sizeof(Row) + 2 * sizeof(std::uint32_t);
+        if (rows_.empty()) bytes += 4096;
         const auto& vector = std::get<Vector>(row[column_]);
         bytes += vector.size() * sizeof(float) + sizeof(std::int64_t);
         if (bytes > budget - bytes_) return false;
@@ -71,7 +71,8 @@ public:
     }
 
     void query(const Vector& q, std::size_t limit, bool approximate, bool filtered,
-               const Predicate& filter, const Visitor& visit) const {
+               const Predicate& filter, const Visitor& visit,
+               const std::optional<IntegerEquality>& equality) const {
         if (limit == 0 || rows_.empty()) return;
         std::vector<double> query(dimensions_);
         for (std::size_t d = 0; d < dimensions_; ++d) query[d] = q[d];
@@ -79,7 +80,7 @@ public:
         if (approximate) {
             search(0, rows_.size(), 0, query.data(), limit, 1.01, filter, best);
         } else {
-            exact_scan(q.data(), query.data(), limit, filtered, filter, best);
+            exact_scan(q.data(), query.data(), limit, filtered, filter, best, equality);
         }
         std::vector<Candidate> ordered;
         ordered.reserve(best.size());
@@ -143,22 +144,26 @@ private:
         return scaled < 64 ? 64 : scaled;
     }
 
-    // Keeps the buffer bounded: compact to `keep` best entries and expose the
-    // resulting threshold. nth_element only guarantees "before <= pivot", so the
-    // threshold is the real maximum of the survivors; a too-small threshold would
-    // silently drop rows that belong in the answer.
-    static void compact(std::vector<Prefilter>& buffer, std::size_t keep, float& threshold) {
+    struct PrefilterCutoff {
+        float squared = std::numeric_limits<float>::infinity();
+        bool discarded = false;
+    };
+
+    // Every discarded approximate distance is at least the cutoff. Subsequent
+    // compactions can only lower it.
+    static void compact(std::vector<Prefilter>& buffer, std::size_t keep, PrefilterCutoff& cutoff) {
         std::nth_element(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(keep),
                          buffer.end());
         buffer.resize(keep);
-        threshold = std::max_element(buffer.begin(), buffer.end())->squared;
+        cutoff.squared = std::max_element(buffer.begin(), buffer.end())->squared;
+        cutoff.discarded = true;
     }
 
     static void push(const Prefilter& candidate, std::size_t capacity,
-                     std::vector<Prefilter>& buffer, float& threshold) {
-        if (!(candidate.squared <= threshold)) return;
+                     std::vector<Prefilter>& buffer, PrefilterCutoff& cutoff) {
+        if (!(candidate.squared <= cutoff.squared)) return;
         buffer.push_back(candidate);
-        if (buffer.size() >= capacity * 2) compact(buffer, capacity, threshold);
+        if (buffer.size() >= capacity * 2) compact(buffer, capacity, cutoff);
     }
 
     static float scalar_squared(const float* row, const float* q, std::size_t dims) {
@@ -178,44 +183,92 @@ private:
         }
     }
 
+    // Build a bounded lookup for one low-cardinality integer column in this
+    // committed snapshot. A new snapshot starts with an empty lookup.
+    const std::vector<std::uint32_t>* matching_positions(const IntegerEquality& key) const {
+        if (!equality_column_) {
+            equality_column_ = key.column;
+            if (rows_.size() <= 16384) {
+                for (std::size_t row = 0; row < rows_.size(); ++row) {
+                    auto& positions = equality_rows_[std::get<std::int64_t>(rows_[row][key.column])];
+                    if (equality_rows_.size() > 32) {
+                        equality_rows_.clear();
+                        break;
+                    }
+                    positions.push_back(static_cast<std::uint32_t>(row));
+                }
+            }
+        }
+        if (*equality_column_ != key.column || equality_rows_.empty()) return nullptr;
+        static const std::vector<std::uint32_t> empty;
+        const auto it = equality_rows_.find(key.value);
+        return it == equality_rows_.end() ? &empty : &it->second;
+    }
+
     void exact_scan(const float* qf, const double* qd, std::size_t limit, bool filtered,
-                    const Predicate& filter, std::priority_queue<Candidate>& best) const {
+                    const Predicate& filter, std::priority_queue<Candidate>& best,
+                    const std::optional<IntegerEquality>& equality) const {
         const std::size_t total = rows_.size();
         const std::size_t dims = dimensions_;
-        const std::size_t capacity = candidate_capacity(limit);
+        const auto* positions = equality ? matching_positions(*equality) : nullptr;
+        const std::size_t eligible_bound = positions ? positions->size() : total;
+        if (eligible_bound == 0) return;
+        limit = std::min(limit, eligible_bound);
+        const std::size_t capacity = std::min(eligible_bound, candidate_capacity(limit));
         std::vector<Prefilter> buffer;
-        buffer.reserve(capacity * 2);
-        float threshold = std::numeric_limits<float>::infinity();
+        buffer.reserve(std::min(eligible_bound, capacity * 2 + 3));
+        PrefilterCutoff cutoff;
         const float* arena = coords_.data();
+        const auto each_eligible = [&](const auto& visit_row) {
+            if (positions) {
+                for (const auto row : *positions) visit_row(row);
+            } else {
+                for (std::size_t row = 0; row < total; ++row)
+                    if (!filtered || filter(rows_[row])) visit_row(row);
+            }
+        };
 
 #if MVD_X86
         if (have_avx2()) {
-            if (filtered) {
-                for (std::size_t row = 0; row < total; ++row) {
-                    if (!filter(rows_[row])) continue;
-                    push(Prefilter{single_row(qf, arena + row * dims, dims), ids_[row],
-                                   static_cast<std::uint32_t>(row)},
-                         capacity, buffer, threshold);
-                }
-            } else {
-                sweep(qf, capacity, buffer, threshold);
-            }
-            refine(buffer, qd, limit, best);
-            return;
-        }
+            if (!filtered) sweep(qf, capacity, buffer, cutoff);
+            else each_eligible([&](std::size_t row) {
+                push({single_row(qf, arena + row * dims, dims), ids_[row],
+                      static_cast<std::uint32_t>(row)}, capacity, buffer, cutoff);
+            });
+        } else
 #endif
-        for (std::size_t row = 0; row < total; ++row) {
-            if (filtered && !filter(rows_[row])) continue;
-            push(Prefilter{scalar_squared(arena + row * dims, qf, dims), ids_[row],
-                           static_cast<std::uint32_t>(row)},
-                 capacity, buffer, threshold);
+        {
+            each_eligible([&](std::size_t row) {
+                push({scalar_squared(arena + row * dims, qf, dims), ids_[row],
+                      static_cast<std::uint32_t>(row)}, capacity, buffer, cutoff);
+            });
         }
         refine(buffer, qd, limit, best);
+        if (!cutoff.discarded) return;
+
+        // Bound the rounding error of subtract, square and nonnegative sum.
+        // The longest accumulation is at most dims additions; 2*dims+16
+        // float epsilons cover the products and both float/double rounding
+        // with margin. A normal float minimum per operation also covers
+        // subnormal rounding. Uncertain bounds always take the exact path.
+        const double operations = 2.0 * dims + 16.0;
+        const double relative = operations * std::numeric_limits<float>::epsilon();
+        if (relative < 0.25 && std::isfinite(cutoff.squared) && best.size() == limit) {
+            const double lower = cutoff.squared * (1.0 - relative)
+                - operations * std::numeric_limits<float>::min();
+            const double kth = best.top().distance;
+            // Strict inequality is necessary to retain ties by primary key.
+            if (kth * kth < lower) return;
+        }
+        best = {};
+        each_eligible([&](std::size_t row) {
+            offer({distance_of(vector_at(row), qd), ids_[row], row}, limit, best);
+        });
     }
 
 #if MVD_X86
     static bool have_avx2() {
-        static const bool enabled = __builtin_cpu_supports("avx2");
+        static const bool enabled = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
         return enabled;
     }
 
@@ -269,7 +322,7 @@ private:
     // the helper intrinsics.
     __attribute__((target("avx2,fma")))
     void sweep(const float* q, std::size_t capacity, std::vector<Prefilter>& buffer,
-               float& threshold) const {
+               PrefilterCutoff& cutoff) const {
         const std::size_t total = rows_.size();
         const std::size_t dims = dimensions_;
         const float* arena = coords_.data();
@@ -315,21 +368,21 @@ private:
                 const float t2 = p2[d] - qd; s2 += t2 * t2;
                 const float t3 = p3[d] - qd; s3 += t3 * t3;
             }
-            if (s0 <= threshold)
+            if (s0 <= cutoff.squared)
                 buffer.push_back(Prefilter{s0, ids_[row + 0], static_cast<std::uint32_t>(row + 0)});
-            if (s1 <= threshold)
+            if (s1 <= cutoff.squared)
                 buffer.push_back(Prefilter{s1, ids_[row + 1], static_cast<std::uint32_t>(row + 1)});
-            if (s2 <= threshold)
+            if (s2 <= cutoff.squared)
                 buffer.push_back(Prefilter{s2, ids_[row + 2], static_cast<std::uint32_t>(row + 2)});
-            if (s3 <= threshold)
+            if (s3 <= cutoff.squared)
                 buffer.push_back(Prefilter{s3, ids_[row + 3], static_cast<std::uint32_t>(row + 3)});
-            if (buffer.size() >= capacity * 2) compact(buffer, capacity, threshold);
+            if (buffer.size() >= capacity * 2) compact(buffer, capacity, cutoff);
         }
         for (; row < total; ++row) {
             const float s = single_row(q, arena + row * dims, dims);
-            if (!(s <= threshold)) continue;
+            if (!(s <= cutoff.squared)) continue;
             buffer.push_back(Prefilter{s, ids_[row], static_cast<std::uint32_t>(row)});
-            if (buffer.size() >= capacity * 2) compact(buffer, capacity, threshold);
+            if (buffer.size() >= capacity * 2) compact(buffer, capacity, cutoff);
         }
     }
 #endif
@@ -383,6 +436,8 @@ private:
     std::size_t dimensions_ = 0;
     std::size_t bytes_ = 0;
     std::vector<Row> rows_;
+    mutable std::optional<std::size_t> equality_column_;
+    mutable std::map<std::int64_t, std::vector<std::uint32_t>> equality_rows_;
     std::vector<float> coords_;
     std::vector<std::int64_t> ids_;
 };

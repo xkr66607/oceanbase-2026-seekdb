@@ -659,10 +659,10 @@ const std::filesystem::path& Database::directory() const { return impl_->journal
 
 bool Database::scan_vector_index(const Schema& s, std::size_t column, const Vector& query, std::size_t limit,
                                  bool approximate, bool filtered, const Predicate& filter,
-                                 const Visitor& visit) {
+                                 const Visitor& visit, const std::optional<IntegerEquality>& equality) {
     auto* index = impl_->load_index(s);
     if (!index || index->column() != column) return false;
-    index->query(query, limit, approximate && !s.vector_index.empty(), filtered, filter, visit);
+    index->query(query, limit, approximate && !s.vector_index.empty(), filtered, filter, visit, equality);
     return true;
 }
 

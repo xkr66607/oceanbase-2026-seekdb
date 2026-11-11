@@ -1111,9 +1111,14 @@ private:
             };
             const bool use_index = limit && order.size() == 1
                 && !order[0].descending && order[0].expr.query;
+            std::optional<IntegerEquality> equality;
+            if (filters.size() == 1 && filters[0].op == Op::Equal) {
+                if (const auto* key = std::get_if<std::int64_t>(&filters[0].value))
+                    equality = IntegerEquality{filters[0].column, *key};
+            }
             if (!use_index || !db_.scan_vector_index(s, order[0].expr.column, *order[0].expr.query,
                     static_cast<std::size_t>(*limit), approximate_, !filters.empty(),
-                    [&](const Row& row) { return matches(filters, row); }, consume)) {
+                    [&](const Row& row) { return matches(filters, row); }, consume, equality)) {
                 db_.scan(s, consume);
             }
         }

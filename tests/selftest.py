@@ -317,6 +317,25 @@ class MiniVectorDBTest(unittest.TestCase):
                          ["7", "9", "0", "1", "2", "3"])
 
 
+    def test_exact_topk_survives_float_prefilter_range(self):
+        # At both extremes the float32 squared distances collapse to one value.
+        # More than two prefilter buffers of rows force an actual truncation.
+        for table, near, far in (("large", "1e20", "1e30"), ("tiny", "1e-30", "1e-24")):
+            with self.subTest(table=table), JsonSession(self.data) as session:
+                session.execute(f"CREATE TABLE {table} (id BIGINT PRIMARY KEY, g BIGINT, e VECTOR(2));")
+                rows = ",".join(f"({i},1,[{near if i == 200 else far},0])" for i in range(1, 201))
+                session.execute(f"INSERT INTO {table} VALUES {rows};")
+                session.execute(f"CREATE VECTOR INDEX ix ON {table}(e);")
+                tail = " ORDER BY L2_DISTANCE(e,[0,0]) LIMIT 1;"
+                prefix = f"SELECT id FROM {table}"
+                self.assertEqual(session.execute(prefix + tail)["rows"], [[200]])
+                self.assertEqual(session.execute(prefix + " WHERE g=1" + tail)["rows"], [[200]])
+                self.assertEqual(session.execute(prefix + " WHERE g=2" + tail)["rows"], [])
+                session.execute(f"UPDATE {table} SET g=2 WHERE id=200;")
+                self.assertEqual(session.execute(prefix + " WHERE g=1" + tail)["rows"], [[1]])
+                self.assertEqual(session.execute(prefix + " WHERE g=2" + tail)["rows"], [[200]])
+                session.shutdown()
+
     def test_equal_distance_tie_returns_lowest_id(self):
         # Regression: both rows sit at exactly the same squared distance from the
         # zero vector (1 + 17.125 * 2**-56). A lane-wise AVX2 sum used to give the
