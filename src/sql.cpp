@@ -125,6 +125,15 @@ private:
 
     Token quote(char delimiter) {
         ++at_;
+        const auto close = input_.find(delimiter, at_);
+        if (close != std::string_view::npos && (close + 1 == input_.size() || input_[close + 1] != delimiter)) {
+            const auto plain = input_.substr(at_, close - at_);
+            if (delimiter != '\'' || plain.find('\\') == std::string_view::npos) {
+                at_ = close + 1;
+                if (delimiter != '\'') return {TokenType::Name, lower(std::string(plain))};
+                return {TokenType::String, std::string(plain)};
+            }
+        }
         std::string s;
         while (at_ < input_.size()) {
             const char c = input_[at_++];
@@ -773,10 +782,18 @@ private:
     void changed(std::uint64_t n) { out_.changed(n); }
     void done() { out_.done(); }
 
-    static Vector vector_tokens(Lexer& lexer) {
+    static Vector vector_tokens(Lexer& lexer, std::size_t reserve) {
         auto t = lexer.next();
         if (t.type != TokenType::Symbol || t.text != "[") throw SqlError("TYPE", "expected a vector array");
         Vector result;
+        if (fast_vectors_enabled()) {
+            result.reserve(reserve);
+            if (lexer.fast_vector(result)) {
+                if (lexer.next().type != TokenType::End) throw SqlError("TYPE", "extra data after vector array");
+                return result;
+            }
+            result.clear();
+        }
         for (;;) {
             t = lexer.next();
             if (t.type != TokenType::Number) throw SqlError("TYPE", "expected a finite vector coordinate");
@@ -789,21 +806,23 @@ private:
         return result;
     }
 
-    Vector vector() {
+    static bool fast_vectors_enabled() {
+        static const bool enabled = std::getenv("MVD_NO_FASTVEC") == nullptr;
+        return enabled;
+    }
+
+    Vector vector(std::size_t reserve = 64) {
         if (token_.type == TokenType::String) {
             const auto s = take(TokenType::String, "expected vector literal");
             Lexer lexer(s);
-            return vector_tokens(lexer);
+            return vector_tokens(lexer, reserve);
         }
-        if (token_.type == TokenType::Symbol && token_.text == "[") {
-            static const bool disabled = std::getenv("MVD_NO_FASTVEC") != nullptr;
-            if (!disabled) {
-                Vector fast;
-                fast.reserve(64);
-                if (lexer_.fast_vector(fast)) {
-                    advance();
-                    return fast;
-                }
+        if (token_.type == TokenType::Symbol && token_.text == "[" && fast_vectors_enabled()) {
+            Vector fast;
+            fast.reserve(reserve);
+            if (lexer_.fast_vector(fast)) {
+                advance();
+                return fast;
             }
         }
         require_symbol("[");
@@ -818,7 +837,7 @@ private:
     Value literal(const Column& c, bool writing = true) {
         if (c.kind == Kind::Bigint) return take_integer();
         if (c.kind == Kind::Vector) {
-            auto result = vector();
+            auto result = vector(std::min<std::size_t>(c.size, 256));
             if (result.size() != c.size) throw SqlError("DIMENSION", "vector dimension mismatch");
             return result;
         }

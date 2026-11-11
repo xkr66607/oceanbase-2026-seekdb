@@ -74,12 +74,16 @@ public:
                 packed_step_ = max_value / 127.0;
                 packed_.resize(n * dimensions_);
                 packed_norm_.resize(n);
+                const bool unsigned_codes = have_vnni();
                 for (std::size_t row = 0; row < n; ++row) {
                     const auto& vector = vector_at(row);
                     int norm = 0;
                     for (std::size_t d = 0; d < dimensions_; ++d) {
                         const auto code = static_cast<std::int8_t>(std::lround(vector[d] / packed_step_));
-                        packed_[row * dimensions_ + d] = code;
+                        // VNNI reads the first operand as unsigned. Store
+                        // code + 128 in its byte representation once.
+                        packed_[row * dimensions_ + d] = unsigned_codes
+                            ? static_cast<std::int8_t>(code < 0 ? code + 128 : code - 128) : code;
                         norm += code * code;
                     }
                     packed_norm_[row] = norm;
@@ -256,7 +260,7 @@ private:
         };
 
 #if MVD_X86
-        if (!packed_.empty() && packed_exact(qf, qd, limit, capacity, each_eligible, buffer, best)) return;
+        if (!packed_.empty() && packed_exact(qf, qd, limit, capacity, !filtered, each_eligible, buffer, best)) return;
         if (have_avx2()) {
             if (!filtered) sweep(qf, capacity, buffer, cutoff);
             else each_eligible([&](std::size_t row) {
@@ -300,6 +304,11 @@ private:
         return enabled;
     }
 
+    static bool have_vnni() {
+        static const bool enabled = __builtin_cpu_supports("avxvnni");
+        return enabled;
+    }
+
     __attribute__((target("avx2"), always_inline))
     static inline int reduce_int(__m256i sum) {
         auto halves = _mm_add_epi32(_mm256_castsi256_si128(sum), _mm256_extracti128_si256(sum, 1));
@@ -322,21 +331,46 @@ private:
         return reduce_int(sum);
     }
 
+    template<std::size_t FixedDimensions = 0>
     __attribute__((target("avx2,avxvnni")))
     static int packed_dot_vnni(const std::int8_t* row, const std::int8_t* q, std::size_t dims, int bias) {
         auto sum = _mm256_setzero_si256();
-        const auto offset = _mm256_set1_epi8(-128);
-        for (std::size_t d = 0; d < dims; d += 32) {
+        const auto count = FixedDimensions ? FixedDimensions : dims;
+        for (std::size_t d = 0; d < count; d += 32) {
             const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row + d));
             const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + d));
-            sum = _mm256_dpbusd_avx_epi32(sum, _mm256_xor_si256(a, offset), b);
+            sum = _mm256_dpbusd_avx_epi32(sum, a, b);
         }
         return reduce_int(sum) - bias;
     }
 
+    __attribute__((target("avx2,avxvnni")))
+    void sweep_packed_128(const std::int8_t* q, int adjusted_norm, std::size_t capacity,
+                          std::vector<Prefilter>& buffer, PrefilterCutoff& cutoff) const {
+        const auto q0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q));
+        const auto q1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 32));
+        const auto q2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 64));
+        const auto q3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 96));
+        for (std::size_t row = 0; row < rows_.size(); ++row) {
+            const auto* bytes = packed_.data() + row * 128;
+            const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes));
+            const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes + 32));
+            const auto c = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes + 64));
+            const auto d = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes + 96));
+            auto lo = _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), a, q0);
+            auto hi = _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), c, q2);
+            lo = _mm256_dpbusd_avx_epi32(lo, b, q1);
+            hi = _mm256_dpbusd_avx_epi32(hi, d, q3);
+            const int dot = reduce_int(_mm256_add_epi32(lo, hi));
+            const float squared = static_cast<float>(packed_norm_[row] + adjusted_norm - 2 * dot);
+            if (squared <= cutoff.squared)
+                push({squared, ids_[row], static_cast<std::uint32_t>(row)}, capacity, buffer, cutoff);
+        }
+    }
+
     template<class EachEligible>
     bool packed_exact(const float* qf, const double* qd, std::size_t limit,
-                      std::size_t capacity, const EachEligible& each_eligible,
+                      std::size_t capacity, bool all_rows, const EachEligible& each_eligible,
                       std::vector<Prefilter>& buffer, std::priority_queue<Candidate>& best) const {
         std::array<std::int8_t, 1024> query;
         int norm = 0, sum = 0;
@@ -347,14 +381,23 @@ private:
             norm += query[d] * query[d];
             sum += query[d];
         }
-        static const auto dot = __builtin_cpu_supports("avxvnni") ? packed_dot_vnni : packed_dot;
+        auto dot = packed_dot;
+        if (have_vnni()) {
+            dot = packed_dot_vnni<>;
+            if (dimensions_ == 128) dot = packed_dot_vnni<128>;
+        }
+        const int bias = 128 * sum;
         PrefilterCutoff cutoff;
-        each_eligible([&](std::size_t row) {
-            const int squared = packed_norm_[row] + norm - 2 *
-                dot(packed_.data() + row * dimensions_, query.data(), dimensions_, 128 * sum);
-            push({static_cast<float>(squared), ids_[row], static_cast<std::uint32_t>(row)},
-                 capacity, buffer, cutoff);
-        });
+        if (all_rows && dimensions_ == 128 && have_vnni()) {
+            sweep_packed_128(query.data(), norm + 2 * bias, capacity, buffer, cutoff);
+        } else {
+            each_eligible([&](std::size_t row) {
+                const int squared = packed_norm_[row] + norm - 2 *
+                    dot(packed_.data() + row * dimensions_, query.data(), dimensions_, bias);
+                push({static_cast<float>(squared), ids_[row], static_cast<std::uint32_t>(row)},
+                     capacity, buffer, cutoff);
+            });
+        }
         refine(buffer, qd, limit, best);
         if (!cutoff.discarded) return true;
         // Each input differs from its code by at most half a step. The reverse
