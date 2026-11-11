@@ -73,6 +73,49 @@ public:
         syntax("unexpected character at byte " + std::to_string(at_));
     }
 
+    // Fast path for a plain numeric array. Parsing resumes from the current scan
+    // position (just past the '[' token) and consumes through the closing ']',
+    // without materialising one token per coordinate. Anything unexpected
+    // restores the position and reports failure so the caller can fall back to
+    // the token based parser.
+    bool fast_vector(Vector& out) {
+        const std::size_t save = at_;
+        out.clear();
+        for (;;) {
+            skip();
+            const std::size_t start = at_;
+            if (at_ < input_.size() && (input_[at_] == '-' || input_[at_] == '+')) ++at_;
+            bool digits = false;
+            while (at_ < input_.size() && digit(input_[at_])) { ++at_; digits = true; }
+            if (at_ < input_.size() && input_[at_] == '.') {
+                ++at_;
+                while (at_ < input_.size() && digit(input_[at_])) { ++at_; digits = true; }
+            }
+            if (!digits) { at_ = save; return false; }
+            if (at_ < input_.size() && (input_[at_] == 'e' || input_[at_] == 'E')) {
+                ++at_;
+                if (at_ < input_.size() && (input_[at_] == '+' || input_[at_] == '-')) ++at_;
+                bool exponent_digits = false;
+                while (at_ < input_.size() && digit(input_[at_])) { ++at_; exponent_digits = true; }
+                if (!exponent_digits) { at_ = save; return false; }
+            }
+            float value = 0.0F;
+            const auto result = std::from_chars(input_.data() + start, input_.data() + at_, value);
+            if (result.ec != std::errc{} || result.ptr != input_.data() + at_ ||
+                !std::isfinite(value)) {
+                at_ = save;
+                return false;
+            }
+            out.push_back(value);
+            skip();
+            if (at_ < input_.size() && input_[at_] == ',') { ++at_; continue; }
+            if (at_ < input_.size() && input_[at_] == ']') { ++at_; break; }
+            at_ = save;
+            return false;
+        }
+        return true;
+    }
+
 private:
     char peek(std::size_t ahead = 0) const {
         return at_ + ahead < input_.size() ? input_[at_ + ahead] : '\0';
@@ -765,6 +808,17 @@ private:
             const auto s = take(TokenType::String, "expected vector literal");
             Lexer lexer(s);
             return vector_tokens(lexer);
+        }
+        if (token_.type == TokenType::Symbol && token_.text == "[") {
+            static const bool disabled = std::getenv("MVD_NO_FASTVEC") != nullptr;
+            if (!disabled) {
+                Vector fast;
+                fast.reserve(64);
+                if (lexer_.fast_vector(fast)) {
+                    advance();
+                    return fast;
+                }
+            }
         }
         require_symbol("[");
         Vector result;

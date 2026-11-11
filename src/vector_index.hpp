@@ -9,6 +9,7 @@
 #include <queue>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__)
 #define MVD_X86 1
@@ -21,17 +22,15 @@ namespace mvd {
 
 // Disposable snapshot of committed rows; the journal remains the source of truth.
 //
-// Exact queries sweep the snapshot dimension by dimension: each group of eight
-// dimensions updates the running sum of every row in place, so the arena is read
-// as short sequential streams while every row still receives its terms in
-// dimension order (0..n-1, one double add per term), exactly like the SQL
-// expression evaluator. Index selection and SQL ordering therefore observe
-// bit-identical distances, which is what makes ties and almost-ties resolve by
-// primary key on both paths. Filtered queries only walk the rows that pass the
-// predicate.
+// Exact queries run a fused row-major prefilter. A row's coordinates are
+// contiguous, so the sweep reads one sequential stream and subtracts and
+// accumulates eight dimensions per instruction. The resulting float32 squared
+// distance is tested against a running threshold immediately, and only survivors
+// are re-scored with the scalar double summation the SQL evaluator uses, so the
+// emitted order equals the exact order as long as the true top-K lies inside the
+// (much larger) survivor set.
 //
-// Approximate queries keep the median-partitioned depth-first search; its
-// distances use the same row-ordered summation as the SQL evaluator.
+// Approximate queries keep the median-partitioned depth-first search.
 class VectorIndex {
 public:
     VectorIndex(std::size_t column, std::size_t primary) : column_(column), primary_(primary) {}
@@ -42,12 +41,9 @@ public:
             if (auto* text = std::get_if<std::string>(&v)) bytes += text->capacity() + 1;
             if (auto* vec = std::get_if<Vector>(&v)) bytes += vec->capacity() * sizeof(float);
         }
-        // Account for unused capacity when the outer vector grows, and for the
-        // flat coordinate arena, the primary-key mirror and the running-sum
-        // accumulator used by dense exact scans.
         bytes += sizeof(Row);
         const auto& vector = std::get<Vector>(row[column_]);
-        bytes += vector.size() * sizeof(float) + sizeof(std::int64_t) + sizeof(double);
+        bytes += vector.size() * sizeof(float) + sizeof(std::int64_t);
         if (bytes > budget - bytes_) return false;
         bytes_ += bytes;
         rows_.push_back(std::move(row));
@@ -62,12 +58,14 @@ public:
         dimensions_ = vector_at(0).size();
         partition(0, rows_.size(), 0);
         const std::size_t n = rows_.size();
-        coords_.assign(n * dimensions_, 0.0f);
-        accumulator_.assign(n, 0.0);
+        // Row major: one row's coordinates are contiguous, which is what makes
+        // the fused sweep read the arena as a single sequential stream.
+        coords_.resize(n * dimensions_);
         ids_.resize(n);
         for (std::size_t row = 0; row < n; ++row) {
             const auto& vector = vector_at(row);
-            for (std::size_t d = 0; d < dimensions_; ++d) coords_[d * n + row] = vector[d];
+            std::memcpy(coords_.data() + row * dimensions_, vector.data(),
+                        dimensions_ * sizeof(float));
             ids_[row] = std::get<std::int64_t>(rows_[row][primary_]);
         }
     }
@@ -81,9 +79,10 @@ public:
         if (approximate) {
             search(0, rows_.size(), 0, query.data(), limit, 1.01, filter, best);
         } else {
-            exact_scan(query.data(), limit, filtered, filter, best);
+            exact_scan(q.data(), query.data(), limit, filtered, filter, best);
         }
         std::vector<Candidate> ordered;
+        ordered.reserve(best.size());
         while (!best.empty()) {
             ordered.push_back(best.top());
             best.pop();
@@ -102,6 +101,17 @@ private:
         std::size_t row;
         bool operator<(const Candidate& other) const {
             return std::tie(distance, id) < std::tie(other.distance, other.id);
+        }
+    };
+
+    // Prefilter survivor: float32 squared distance plus the tie-break key.
+    struct Prefilter {
+        float squared;
+        std::int64_t id;
+        std::uint32_t row;
+        bool operator<(const Prefilter& other) const {
+            if (squared != other.squared) return squared < other.squared;
+            return id < other.id;
         }
     };
 
@@ -128,21 +138,79 @@ private:
         }
     }
 
-    // Dense scans read the dimension-major arena in row blocks. A filtered scan
-    // only touches the rows that pass the predicate, so it walks the compact
-    // row vectors instead of reading the whole arena.
-    void exact_scan(const double* q, std::size_t limit, bool filtered, const Predicate& filter,
-                    std::priority_queue<Candidate>& best) const {
+    static std::size_t candidate_capacity(std::size_t limit) {
+        const std::size_t scaled = limit * 8;
+        return scaled < 64 ? 64 : scaled;
+    }
+
+    // Keeps the buffer bounded: compact to `keep` best entries and expose the
+    // resulting threshold. nth_element only guarantees "before <= pivot", so the
+    // threshold is the real maximum of the survivors; a too-small threshold would
+    // silently drop rows that belong in the answer.
+    static void compact(std::vector<Prefilter>& buffer, std::size_t keep, float& threshold) {
+        std::nth_element(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(keep),
+                         buffer.end());
+        buffer.resize(keep);
+        threshold = std::max_element(buffer.begin(), buffer.end())->squared;
+    }
+
+    static void push(const Prefilter& candidate, std::size_t capacity,
+                     std::vector<Prefilter>& buffer, float& threshold) {
+        if (!(candidate.squared <= threshold)) return;
+        buffer.push_back(candidate);
+        if (buffer.size() >= capacity * 2) compact(buffer, capacity, threshold);
+    }
+
+    static float scalar_squared(const float* row, const float* q, std::size_t dims) {
+        float total = 0;
+        for (std::size_t d = 0; d < dims; ++d) {
+            const float delta = row[d] - q[d];
+            total += delta * delta;
+        }
+        return total;
+    }
+
+    void refine(const std::vector<Prefilter>& buffer, const double* q, std::size_t limit,
+                std::priority_queue<Candidate>& best) const {
+        for (const auto& item : buffer) {
+            const auto row = static_cast<std::size_t>(item.row);
+            offer({distance_of(vector_at(row), q), item.id, row}, limit, best);
+        }
+    }
+
+    void exact_scan(const float* qf, const double* qd, std::size_t limit, bool filtered,
+                    const Predicate& filter, std::priority_queue<Candidate>& best) const {
+        const std::size_t total = rows_.size();
+        const std::size_t dims = dimensions_;
+        const std::size_t capacity = candidate_capacity(limit);
+        std::vector<Prefilter> buffer;
+        buffer.reserve(capacity * 2);
+        float threshold = std::numeric_limits<float>::infinity();
+        const float* arena = coords_.data();
+
 #if MVD_X86
-        if (!filtered && have_avx2()) {
-            exact_scan_sweep(q, limit, best);
+        if (have_avx2()) {
+            if (filtered) {
+                for (std::size_t row = 0; row < total; ++row) {
+                    if (!filter(rows_[row])) continue;
+                    push(Prefilter{single_row(qf, arena + row * dims, dims), ids_[row],
+                                   static_cast<std::uint32_t>(row)},
+                         capacity, buffer, threshold);
+                }
+            } else {
+                sweep(qf, capacity, buffer, threshold);
+            }
+            refine(buffer, qd, limit, best);
             return;
         }
 #endif
-        for (std::size_t row = 0; row < rows_.size(); ++row) {
+        for (std::size_t row = 0; row < total; ++row) {
             if (filtered && !filter(rows_[row])) continue;
-            offer({distance_of(vector_at(row), q), ids_[row], row}, limit, best);
+            push(Prefilter{scalar_squared(arena + row * dims, qf, dims), ids_[row],
+                           static_cast<std::uint32_t>(row)},
+                 capacity, buffer, threshold);
         }
+        refine(buffer, qd, limit, best);
     }
 
 #if MVD_X86
@@ -151,77 +219,117 @@ private:
         return enabled;
     }
 
-    // Dimension-major sweep: for each group of eight dimensions the running sum
-    // of every row is updated in place, so the arena is read as a sequence of
-    // short sequential streams and a row's terms still arrive in ascending
-    // dimension order. Each lane holds one row, four rows per vector, so no
-    // arithmetic reassociation happens and every sum equals distance_of().
-    __attribute__((target("avx2")))
-    void exact_scan_sweep(const double* q, std::size_t limit,
-                          std::priority_queue<Candidate>& best) const {
-        const std::size_t total = rows_.size();
-        const std::size_t dimensions = dimensions_;
-        const float* arena = coords_.data();
-        double* acc = accumulator_.data();
-        for (std::size_t row = 0; row < total; ++row) acc[row] = 0.0;
+    __attribute__((target("avx2,fma"), always_inline))
+    static inline float reduce(__m256 value) {
+        __m128 lo = _mm256_castps256_ps128(value);
+        __m128 hi = _mm256_extractf128_ps(value, 1);
+        __m128 sum = _mm_add_ps(lo, hi);
+        sum = _mm_hadd_ps(sum, sum);
+        sum = _mm_hadd_ps(sum, sum);
+        return _mm_cvtss_f32(sum);
+    }
+
+    // One row, four independent accumulators so FMA latency is hidden.
+    __attribute__((target("avx2,fma")))
+    static float single_row(const float* q, const float* row, std::size_t dims) {
+        __m256 a0 = _mm256_setzero_ps();
+        __m256 a1 = _mm256_setzero_ps();
+        __m256 a2 = _mm256_setzero_ps();
+        __m256 a3 = _mm256_setzero_ps();
         std::size_t d = 0;
-        for (; d + 8 <= dimensions; d += 8) {
-            const __m256d q0 = _mm256_set1_pd(q[d]);
-            const __m256d q1 = _mm256_set1_pd(q[d + 1]);
-            const __m256d q2 = _mm256_set1_pd(q[d + 2]);
-            const __m256d q3 = _mm256_set1_pd(q[d + 3]);
-            const __m256d q4 = _mm256_set1_pd(q[d + 4]);
-            const __m256d q5 = _mm256_set1_pd(q[d + 5]);
-            const __m256d q6 = _mm256_set1_pd(q[d + 6]);
-            const __m256d q7 = _mm256_set1_pd(q[d + 7]);
-            std::size_t row = 0;
-            for (; row + 4 <= total; row += 4) {
-                const float* base = arena + d * total + row;
-                __m256d s = _mm256_loadu_pd(acc + row);
-#define MVD_TERM(k, qk) do { \
-                const __m256d x = \
-                    _mm256_sub_pd(_mm256_cvtps_pd(_mm_loadu_ps(base + (k) * total)), qk); \
-                s = _mm256_add_pd(s, _mm256_mul_pd(x, x)); \
-            } while (0)
-                MVD_TERM(0, q0);
-                MVD_TERM(1, q1);
-                MVD_TERM(2, q2);
-                MVD_TERM(3, q3);
-                MVD_TERM(4, q4);
-                MVD_TERM(5, q5);
-                MVD_TERM(6, q6);
-                MVD_TERM(7, q7);
-#undef MVD_TERM
-                _mm256_storeu_pd(acc + row, s);
-            }
-            for (; row < total; ++row) {
-                double s = acc[row];
-                for (std::size_t k = 0; k < 8; ++k) {
-                    const double delta =
-                        static_cast<double>(arena[(d + k) * total + row]) - q[d + k];
-                    s += delta * delta;
-                }
-                acc[row] = s;
-            }
+        for (; d + 32 <= dims; d += 32) {
+            const __m256 q0 = _mm256_loadu_ps(q + d);
+            const __m256 q1 = _mm256_loadu_ps(q + d + 8);
+            const __m256 q2 = _mm256_loadu_ps(q + d + 16);
+            const __m256 q3 = _mm256_loadu_ps(q + d + 24);
+            const __m256 v0 = _mm256_sub_ps(_mm256_loadu_ps(row + d), q0);
+            const __m256 v1 = _mm256_sub_ps(_mm256_loadu_ps(row + d + 8), q1);
+            const __m256 v2 = _mm256_sub_ps(_mm256_loadu_ps(row + d + 16), q2);
+            const __m256 v3 = _mm256_sub_ps(_mm256_loadu_ps(row + d + 24), q3);
+            a0 = _mm256_fmadd_ps(v0, v0, a0);
+            a1 = _mm256_fmadd_ps(v1, v1, a1);
+            a2 = _mm256_fmadd_ps(v2, v2, a2);
+            a3 = _mm256_fmadd_ps(v3, v3, a3);
         }
-        for (; d < dimensions; ++d) {
-            const __m256d qd = _mm256_set1_pd(q[d]);
-            const float* base = arena + d * total;
-            std::size_t row = 0;
-            for (; row + 4 <= total; row += 4) {
-                __m256d s = _mm256_loadu_pd(acc + row);
-                const __m256d x =
-                    _mm256_sub_pd(_mm256_cvtps_pd(_mm_loadu_ps(base + row)), qd);
-                s = _mm256_add_pd(s, _mm256_mul_pd(x, x));
-                _mm256_storeu_pd(acc + row, s);
-            }
-            for (; row < total; ++row) {
-                const double delta = static_cast<double>(base[row]) - q[d];
-                acc[row] += delta * delta;
-            }
+        for (; d + 8 <= dims; d += 8) {
+            const __m256 v = _mm256_sub_ps(_mm256_loadu_ps(row + d), _mm256_loadu_ps(q + d));
+            a0 = _mm256_fmadd_ps(v, v, a0);
         }
-        for (std::size_t row = 0; row < total; ++row) {
-            offer({std::sqrt(acc[row]), ids_[row], row}, limit, best);
+        float total = reduce(_mm256_add_ps(_mm256_add_ps(a0, a1), _mm256_add_ps(a2, a3)));
+        for (; d < dims; ++d) {
+            const float delta = row[d] - q[d];
+            total += delta * delta;
+        }
+        return total;
+    }
+
+    // Four rows per step with eight independent accumulator chains: 64 FMAs per
+    // step at two per cycle, so the loop runs at throughput instead of at FMA
+    // latency. Everything stays inside this function so the compiler can inline
+    // the helper intrinsics.
+    __attribute__((target("avx2,fma")))
+    void sweep(const float* q, std::size_t capacity, std::vector<Prefilter>& buffer,
+               float& threshold) const {
+        const std::size_t total = rows_.size();
+        const std::size_t dims = dimensions_;
+        const float* arena = coords_.data();
+        std::size_t row = 0;
+        for (; row + 4 <= total; row += 4) {
+            const float* p0 = arena + (row + 0) * dims;
+            const float* p1 = arena + (row + 1) * dims;
+            const float* p2 = arena + (row + 2) * dims;
+            const float* p3 = arena + (row + 3) * dims;
+            __m256 a0 = _mm256_setzero_ps(), a1 = _mm256_setzero_ps();
+            __m256 b0 = _mm256_setzero_ps(), b1 = _mm256_setzero_ps();
+            __m256 c0 = _mm256_setzero_ps(), c1 = _mm256_setzero_ps();
+            __m256 d0 = _mm256_setzero_ps(), d1 = _mm256_setzero_ps();
+            std::size_t d = 0;
+            for (; d + 16 <= dims; d += 16) {
+                const __m256 q0 = _mm256_loadu_ps(q + d);
+                const __m256 q1 = _mm256_loadu_ps(q + d + 8);
+                const __m256 va = _mm256_sub_ps(_mm256_loadu_ps(p0 + d), q0);
+                const __m256 vb = _mm256_sub_ps(_mm256_loadu_ps(p0 + d + 8), q1);
+                a0 = _mm256_fmadd_ps(va, va, a0);
+                a1 = _mm256_fmadd_ps(vb, vb, a1);
+                const __m256 vc = _mm256_sub_ps(_mm256_loadu_ps(p1 + d), q0);
+                const __m256 vd = _mm256_sub_ps(_mm256_loadu_ps(p1 + d + 8), q1);
+                b0 = _mm256_fmadd_ps(vc, vc, b0);
+                b1 = _mm256_fmadd_ps(vd, vd, b1);
+                const __m256 ve = _mm256_sub_ps(_mm256_loadu_ps(p2 + d), q0);
+                const __m256 vf = _mm256_sub_ps(_mm256_loadu_ps(p2 + d + 8), q1);
+                c0 = _mm256_fmadd_ps(ve, ve, c0);
+                c1 = _mm256_fmadd_ps(vf, vf, c1);
+                const __m256 vg = _mm256_sub_ps(_mm256_loadu_ps(p3 + d), q0);
+                const __m256 vh = _mm256_sub_ps(_mm256_loadu_ps(p3 + d + 8), q1);
+                d0 = _mm256_fmadd_ps(vg, vg, d0);
+                d1 = _mm256_fmadd_ps(vh, vh, d1);
+            }
+            float s0 = reduce(_mm256_add_ps(a0, a1));
+            float s1 = reduce(_mm256_add_ps(b0, b1));
+            float s2 = reduce(_mm256_add_ps(c0, c1));
+            float s3 = reduce(_mm256_add_ps(d0, d1));
+            for (; d < dims; ++d) {
+                const float qd = q[d];
+                const float t0 = p0[d] - qd; s0 += t0 * t0;
+                const float t1 = p1[d] - qd; s1 += t1 * t1;
+                const float t2 = p2[d] - qd; s2 += t2 * t2;
+                const float t3 = p3[d] - qd; s3 += t3 * t3;
+            }
+            if (s0 <= threshold)
+                buffer.push_back(Prefilter{s0, ids_[row + 0], static_cast<std::uint32_t>(row + 0)});
+            if (s1 <= threshold)
+                buffer.push_back(Prefilter{s1, ids_[row + 1], static_cast<std::uint32_t>(row + 1)});
+            if (s2 <= threshold)
+                buffer.push_back(Prefilter{s2, ids_[row + 2], static_cast<std::uint32_t>(row + 2)});
+            if (s3 <= threshold)
+                buffer.push_back(Prefilter{s3, ids_[row + 3], static_cast<std::uint32_t>(row + 3)});
+            if (buffer.size() >= capacity * 2) compact(buffer, capacity, threshold);
+        }
+        for (; row < total; ++row) {
+            const float s = single_row(q, arena + row * dims, dims);
+            if (!(s <= threshold)) continue;
+            buffer.push_back(Prefilter{s, ids_[row], static_cast<std::uint32_t>(row)});
+            if (buffer.size() >= capacity * 2) compact(buffer, capacity, threshold);
         }
     }
 #endif
@@ -277,8 +385,6 @@ private:
     std::vector<Row> rows_;
     std::vector<float> coords_;
     std::vector<std::int64_t> ids_;
-    // Per-query running sums of the dense sweep, one double per row.
-    mutable std::vector<double> accumulator_;
 };
 
 } // namespace mvd
