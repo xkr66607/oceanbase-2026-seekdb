@@ -344,6 +344,20 @@ private:
         return reduce_int(sum) - bias;
     }
 
+    __attribute__((target("avx2,avxvnni"), always_inline))
+    static inline __m256i dot_lanes_128(const std::int8_t* bytes,
+                                        __m256i q0, __m256i q1, __m256i q2, __m256i q3) {
+        const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes));
+        const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes + 32));
+        const auto c = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes + 64));
+        const auto d = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes + 96));
+        auto lo = _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), a, q0);
+        auto hi = _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), c, q2);
+        lo = _mm256_dpbusd_avx_epi32(lo, b, q1);
+        hi = _mm256_dpbusd_avx_epi32(hi, d, q3);
+        return _mm256_add_epi32(lo, hi);
+    }
+
     __attribute__((target("avx2,avxvnni")))
     void sweep_packed_128(const std::int8_t* q, int adjusted_norm, std::size_t capacity,
                           std::vector<Prefilter>& buffer, PrefilterCutoff& cutoff) const {
@@ -351,17 +365,34 @@ private:
         const auto q1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 32));
         const auto q2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 64));
         const auto q3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 96));
-        for (std::size_t row = 0; row < rows_.size(); ++row) {
+        const auto count = rows_.size();
+        const auto query_norm = _mm_set1_epi32(adjusted_norm);
+        std::size_t row = 0;
+        for (; row + 4 <= count; row += 4) {
             const auto* bytes = packed_.data() + row * 128;
-            const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes));
-            const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes + 32));
-            const auto c = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes + 64));
-            const auto d = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(bytes + 96));
-            auto lo = _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), a, q0);
-            auto hi = _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), c, q2);
-            lo = _mm256_dpbusd_avx_epi32(lo, b, q1);
-            hi = _mm256_dpbusd_avx_epi32(hi, d, q3);
-            const int dot = reduce_int(_mm256_add_epi32(lo, hi));
+            const auto a = dot_lanes_128(bytes, q0, q1, q2, q3);
+            const auto b = dot_lanes_128(bytes + 128, q0, q1, q2, q3);
+            const auto c = dot_lanes_128(bytes + 256, q0, q1, q2, q3);
+            const auto d = dot_lanes_128(bytes + 384, q0, q1, q2, q3);
+            // Reduce each row's dot product into one of four lanes.
+            const auto halves = _mm256_hadd_epi32(_mm256_hadd_epi32(a, b), _mm256_hadd_epi32(c, d));
+            const auto dots = _mm_add_epi32(_mm256_castsi256_si128(halves), _mm256_extracti128_si256(halves, 1));
+            const auto norms = _mm_loadu_si128(reinterpret_cast<const __m128i*>(packed_norm_.data() + row));
+            const auto squared = _mm_cvtepi32_ps(_mm_sub_epi32(_mm_add_epi32(norms, query_norm), _mm_slli_epi32(dots, 1)));
+            unsigned matches = static_cast<unsigned>(_mm_movemask_ps(_mm_cmple_ps(squared, _mm_set1_ps(cutoff.squared))));
+            if (matches == 0) continue;
+            std::array<float, 4> distances;
+            _mm_storeu_ps(distances.data(), squared);
+            while (matches) {
+                const unsigned lane = static_cast<unsigned>(__builtin_ctz(matches));
+                const auto hit = row + lane;
+                // push rechecks the cutoff after any earlier lane compacts the buffer.
+                push({distances[lane], ids_[hit], static_cast<std::uint32_t>(hit)}, capacity, buffer, cutoff);
+                matches &= matches - 1;
+            }
+        }
+        for (; row < count; ++row) {
+            const int dot = reduce_int(dot_lanes_128(packed_.data() + row * 128, q0, q1, q2, q3));
             const float squared = static_cast<float>(packed_norm_[row] + adjusted_norm - 2 * dot);
             if (squared <= cutoff.squared)
                 push({squared, ids_[row], static_cast<std::uint32_t>(row)}, capacity, buffer, cutoff);

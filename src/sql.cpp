@@ -79,27 +79,27 @@ public:
     // restores the position and reports failure so the caller can fall back to
     // the token based parser.
     bool fast_vector(Vector& out) {
-        const std::size_t save = at_;
+        const char* const start = input_.data();
+        const char* const end = start + input_.size();
+        const char* cursor = start + at_;
         out.clear();
-        for (;;) {
-            skip();
-            const char* const first = input_.data() + at_;
-            const char* const last = input_.data() + input_.size();
+        while (cursor != end) {
+            while (cursor != end && space(*cursor)) ++cursor;
             float value = 0.0F;
-            const auto result = std::from_chars(first, last, value);
-            if (result.ec != std::errc{} || !std::isfinite(value)) {
-                at_ = save;
-                return false;
-            }
-            at_ = static_cast<std::size_t>(result.ptr - input_.data());
+            const auto result = std::from_chars(cursor, end, value);
+            if (result.ec != std::errc{} || !std::isfinite(value)) return false;
             out.push_back(value);
-            skip();
-            if (at_ < input_.size() && input_[at_] == ',') { ++at_; continue; }
-            if (at_ < input_.size() && input_[at_] == ']') { ++at_; break; }
-            at_ = save;
-            return false;
+            cursor = result.ptr;
+            while (cursor != end && space(*cursor)) ++cursor;
+            if (cursor == end) break;
+            if (*cursor == ']') {
+                at_ = static_cast<std::size_t>(cursor + 1 - start);
+                return true;
+            }
+            if (*cursor != ',') break;
+            ++cursor;
         }
-        return true;
+        return false;
     }
 
 private:
