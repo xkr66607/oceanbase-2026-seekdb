@@ -3,6 +3,7 @@
 #include "db.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -60,18 +61,41 @@ public:
         const std::size_t n = rows_.size();
         // Row major: one row's coordinates are contiguous, which is what makes
         // the fused sweep read the arena as a single sequential stream.
-        coords_.resize(n * dimensions_);
         ids_.resize(n);
-        for (std::size_t row = 0; row < n; ++row) {
-            const auto& vector = vector_at(row);
-            std::memcpy(coords_.data() + row * dimensions_, vector.data(),
-                        dimensions_ * sizeof(float));
+        for (std::size_t row = 0; row < n; ++row)
             ids_[row] = std::get<std::int64_t>(rows_[row][primary_]);
+#if MVD_X86
+        if (have_avx2() && dimensions_ >= 32 && dimensions_ <= 1024 && dimensions_ % 32 == 0) {
+            double max_value = 0;
+            for (std::size_t row = 0; row < n; ++row)
+                for (float value : vector_at(row))
+                    max_value = std::max(max_value, std::abs(static_cast<double>(value)));
+            if (max_value > 0) {
+                packed_step_ = max_value / 127.0;
+                packed_.resize(n * dimensions_);
+                packed_norm_.resize(n);
+                for (std::size_t row = 0; row < n; ++row) {
+                    const auto& vector = vector_at(row);
+                    int norm = 0;
+                    for (std::size_t d = 0; d < dimensions_; ++d) {
+                        const auto code = static_cast<std::int8_t>(std::lround(vector[d] / packed_step_));
+                        packed_[row * dimensions_ + d] = code;
+                        norm += code * code;
+                    }
+                    packed_norm_[row] = norm;
+                }
+                return;
+            }
         }
+#endif
+        coords_.resize(n * dimensions_);
+        for (std::size_t row = 0; row < n; ++row)
+            std::memcpy(coords_.data() + row * dimensions_, vector_at(row).data(),
+                        dimensions_ * sizeof(float));
     }
 
     void query(const Vector& q, std::size_t limit, bool approximate, bool filtered,
-               const Predicate& filter, const Visitor& visit,
+               const Predicate& filter, const IndexVisitor& visit,
                const std::optional<IntegerEquality>& equality) const {
         if (limit == 0 || rows_.empty()) return;
         std::vector<double> query(dimensions_);
@@ -89,7 +113,7 @@ public:
             best.pop();
         }
         for (auto i = ordered.rbegin(); i != ordered.rend(); ++i) {
-            if (!visit(Row(rows_[i->row]))) break;
+            if (!visit(rows_[i->row], i->distance)) break;
         }
     }
 
@@ -118,6 +142,10 @@ private:
 
     const Vector& vector_at(std::size_t row) const { return std::get<Vector>(rows_[row][column_]); }
 
+    const float* scan_coordinates(std::size_t row) const {
+        return coords_.empty() ? vector_at(row).data() : coords_.data() + row * dimensions_;
+    }
+
     // Bit-for-bit the same summation the SQL evaluator performs: ascending
     // dimension order, one double subtraction and one multiply-add per term.
     double distance_of(const Vector& vector, const double* q) const {
@@ -140,8 +168,8 @@ private:
     }
 
     static std::size_t candidate_capacity(std::size_t limit) {
-        const std::size_t scaled = limit * 8;
-        return scaled < 64 ? 64 : scaled;
+        const std::size_t scaled = limit * 4;
+        return scaled < 32 ? 32 : scaled;
     }
 
     struct PrefilterCutoff {
@@ -218,7 +246,6 @@ private:
         std::vector<Prefilter> buffer;
         buffer.reserve(std::min(eligible_bound, capacity * 2 + 3));
         PrefilterCutoff cutoff;
-        const float* arena = coords_.data();
         const auto each_eligible = [&](const auto& visit_row) {
             if (positions) {
                 for (const auto row : *positions) visit_row(row);
@@ -229,17 +256,18 @@ private:
         };
 
 #if MVD_X86
+        if (!packed_.empty() && packed_exact(qf, qd, limit, capacity, each_eligible, buffer, best)) return;
         if (have_avx2()) {
             if (!filtered) sweep(qf, capacity, buffer, cutoff);
             else each_eligible([&](std::size_t row) {
-                push({single_row(qf, arena + row * dims, dims), ids_[row],
+                push({single_row(qf, scan_coordinates(row), dims), ids_[row],
                       static_cast<std::uint32_t>(row)}, capacity, buffer, cutoff);
             });
         } else
 #endif
         {
             each_eligible([&](std::size_t row) {
-                push({scalar_squared(arena + row * dims, qf, dims), ids_[row],
+                push({scalar_squared(scan_coordinates(row), qf, dims), ids_[row],
                       static_cast<std::uint32_t>(row)}, capacity, buffer, cutoff);
             });
         }
@@ -270,6 +298,75 @@ private:
     static bool have_avx2() {
         static const bool enabled = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
         return enabled;
+    }
+
+    __attribute__((target("avx2"), always_inline))
+    static inline int reduce_int(__m256i sum) {
+        auto halves = _mm_add_epi32(_mm256_castsi256_si128(sum), _mm256_extracti128_si256(sum, 1));
+        halves = _mm_hadd_epi32(halves, halves);
+        halves = _mm_hadd_epi32(halves, halves);
+        return _mm_cvtsi128_si32(halves);
+    }
+
+    __attribute__((target("avx2")))
+    static int packed_dot(const std::int8_t* row, const std::int8_t* q, std::size_t dims, int) {
+        auto sum = _mm256_setzero_si256();
+        const auto ones = _mm256_set1_epi16(1);
+        for (std::size_t d = 0; d < dims; d += 32) {
+            const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row + d));
+            const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + d));
+            // Codes are in [-127,127], so adjacent products fit int16.
+            const auto pairs = _mm256_maddubs_epi16(_mm256_abs_epi8(a), _mm256_sign_epi8(b, a));
+            sum = _mm256_add_epi32(sum, _mm256_madd_epi16(pairs, ones));
+        }
+        return reduce_int(sum);
+    }
+
+    __attribute__((target("avx2,avxvnni")))
+    static int packed_dot_vnni(const std::int8_t* row, const std::int8_t* q, std::size_t dims, int bias) {
+        auto sum = _mm256_setzero_si256();
+        const auto offset = _mm256_set1_epi8(-128);
+        for (std::size_t d = 0; d < dims; d += 32) {
+            const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row + d));
+            const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + d));
+            sum = _mm256_dpbusd_avx_epi32(sum, _mm256_xor_si256(a, offset), b);
+        }
+        return reduce_int(sum) - bias;
+    }
+
+    template<class EachEligible>
+    bool packed_exact(const float* qf, const double* qd, std::size_t limit,
+                      std::size_t capacity, const EachEligible& each_eligible,
+                      std::vector<Prefilter>& buffer, std::priority_queue<Candidate>& best) const {
+        std::array<std::int8_t, 1024> query;
+        int norm = 0, sum = 0;
+        for (std::size_t d = 0; d < dimensions_; ++d) {
+            const double code = std::round(qf[d] / packed_step_);
+            if (std::abs(code) > 127) return false;
+            query[d] = static_cast<std::int8_t>(code);
+            norm += query[d] * query[d];
+            sum += query[d];
+        }
+        static const auto dot = __builtin_cpu_supports("avxvnni") ? packed_dot_vnni : packed_dot;
+        PrefilterCutoff cutoff;
+        each_eligible([&](std::size_t row) {
+            const int squared = packed_norm_[row] + norm - 2 *
+                dot(packed_.data() + row * dimensions_, query.data(), dimensions_, 128 * sum);
+            push({static_cast<float>(squared), ids_[row], static_cast<std::uint32_t>(row)},
+                 capacity, buffer, cutoff);
+        });
+        refine(buffer, qd, limit, best);
+        if (!cutoff.discarded) return true;
+        // Each input differs from its code by at most half a step. The reverse
+        // triangle inequality bounds the L2 error by sqrt(dimensions) steps.
+        // Include slack for the float cutoff and scalar double computation.
+        const double margin = (4.0 * dimensions_ + 16.0) * std::numeric_limits<double>::epsilon();
+        const double lower = (std::sqrt(cutoff.squared * (1.0 - std::numeric_limits<float>::epsilon()))
+            - std::sqrt(static_cast<double>(dimensions_)) * (1.0 + margin)) * packed_step_ * (1.0 - margin);
+        if (best.size() == limit && best.top().distance < lower) return true;
+        buffer.clear();
+        best = {};
+        return false;
     }
 
     __attribute__((target("avx2,fma"), always_inline))
@@ -325,13 +422,12 @@ private:
                PrefilterCutoff& cutoff) const {
         const std::size_t total = rows_.size();
         const std::size_t dims = dimensions_;
-        const float* arena = coords_.data();
         std::size_t row = 0;
         for (; row + 4 <= total; row += 4) {
-            const float* p0 = arena + (row + 0) * dims;
-            const float* p1 = arena + (row + 1) * dims;
-            const float* p2 = arena + (row + 2) * dims;
-            const float* p3 = arena + (row + 3) * dims;
+            const float* p0 = scan_coordinates(row + 0);
+            const float* p1 = scan_coordinates(row + 1);
+            const float* p2 = scan_coordinates(row + 2);
+            const float* p3 = scan_coordinates(row + 3);
             __m256 a0 = _mm256_setzero_ps(), a1 = _mm256_setzero_ps();
             __m256 b0 = _mm256_setzero_ps(), b1 = _mm256_setzero_ps();
             __m256 c0 = _mm256_setzero_ps(), c1 = _mm256_setzero_ps();
@@ -379,7 +475,7 @@ private:
             if (buffer.size() >= capacity * 2) compact(buffer, capacity, cutoff);
         }
         for (; row < total; ++row) {
-            const float s = single_row(q, arena + row * dims, dims);
+            const float s = single_row(q, scan_coordinates(row), dims);
             if (!(s <= cutoff.squared)) continue;
             buffer.push_back(Prefilter{s, ids_[row], static_cast<std::uint32_t>(row)});
             if (buffer.size() >= capacity * 2) compact(buffer, capacity, cutoff);
@@ -438,6 +534,9 @@ private:
     std::vector<Row> rows_;
     mutable std::optional<std::size_t> equality_column_;
     mutable std::map<std::int64_t, std::vector<std::uint32_t>> equality_rows_;
+    double packed_step_ = 0;
+    std::vector<std::int8_t> packed_;
+    std::vector<int> packed_norm_;
     std::vector<float> coords_;
     std::vector<std::int64_t> ids_;
 };

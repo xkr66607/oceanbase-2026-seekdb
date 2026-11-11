@@ -336,6 +336,23 @@ class MiniVectorDBTest(unittest.TestCase):
                 self.assertEqual(session.execute(prefix + " WHERE g=2" + tail)["rows"], [[200]])
                 session.shutdown()
 
+    def test_exact_topk_survives_packed_rounding(self):
+        # Both coordinates round to the same integer code, but the stored
+        # float32 values differ. More than two buffers force a cutoff.
+        tail = "," + ",".join(["-0.5"] * 31) + "]"
+        origin = "[0" + tail
+        outside = "[2" + tail
+        with JsonSession(self.data) as session:
+            session.execute("CREATE TABLE docs (id BIGINT PRIMARY KEY, g BIGINT, e VECTOR(32));")
+            values = ",".join(f"({i},1,[{'1' if i == 269 else '1.000001'}{tail})" for i in range(1, 270))
+            session.execute("INSERT INTO docs VALUES " + values + ";")
+            session.execute("CREATE VECTOR INDEX ix ON docs(e);")
+            for condition in ("", " WHERE g=1"):
+                prefix = "SELECT id FROM docs" + condition + " ORDER BY L2_DISTANCE(e,"
+                self.assertEqual(session.execute(prefix + origin + ") LIMIT 1;")["rows"], [[269]])
+                self.assertEqual(session.execute(prefix + outside + ") LIMIT 1;")["rows"], [[1]])
+            session.shutdown()
+
     def test_equal_distance_tie_returns_lowest_id(self):
         # Regression: both rows sit at exactly the same squared distance from the
         # zero vector (1 + 17.125 * 2**-56). A lane-wise AVX2 sum used to give the
@@ -735,6 +752,21 @@ class MiniVectorDBTest(unittest.TestCase):
         with JsonSession(self.data) as session:
             persisted = session.execute("SELECT id, content FROM docs ORDER BY id;")
             self.assertEqual(persisted["rows"], [[1, special], [9007199254740993, "big"]])
+            session.shutdown()
+
+    def test_jsonl_long_string_preserves_escapes_and_rejects_controls(self):
+        with JsonSession(self.data) as session:
+            session.execute("CREATE TABLE docs (id BIGINT PRIMARY KEY, v VARCHAR(256));")
+            value = "x" * 81 + '"\\\t' + "尾"
+            literal = value.replace("\\", "\\\\")
+            self.assertTrue(session.execute(f"INSERT INTO docs VALUES (1,'{literal}');")["ok"])
+            invalid = '{"id":90,"op":"execute","sql":"' + "x" * 80 + chr(1) + '"}\n'
+            session.process.stdin.write(invalid)
+            session.process.stdin.flush()
+            error = json.loads(session.process.stdout.readline())
+            self.assertIs(error["ok"], False)
+            self.assertEqual(error["error"]["code"], "PROTOCOL")
+            self.assertEqual(session.execute("SELECT v FROM docs WHERE id=1;")["rows"], [[value]])
             session.shutdown()
 
     def test_jsonl_mode_switch_and_transaction_continuity(self):

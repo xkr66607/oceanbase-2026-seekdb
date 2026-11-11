@@ -83,29 +83,15 @@ public:
         out.clear();
         for (;;) {
             skip();
-            const std::size_t start = at_;
-            if (at_ < input_.size() && (input_[at_] == '-' || input_[at_] == '+')) ++at_;
-            bool digits = false;
-            while (at_ < input_.size() && digit(input_[at_])) { ++at_; digits = true; }
-            if (at_ < input_.size() && input_[at_] == '.') {
-                ++at_;
-                while (at_ < input_.size() && digit(input_[at_])) { ++at_; digits = true; }
-            }
-            if (!digits) { at_ = save; return false; }
-            if (at_ < input_.size() && (input_[at_] == 'e' || input_[at_] == 'E')) {
-                ++at_;
-                if (at_ < input_.size() && (input_[at_] == '+' || input_[at_] == '-')) ++at_;
-                bool exponent_digits = false;
-                while (at_ < input_.size() && digit(input_[at_])) { ++at_; exponent_digits = true; }
-                if (!exponent_digits) { at_ = save; return false; }
-            }
+            const char* const first = input_.data() + at_;
+            const char* const last = input_.data() + input_.size();
             float value = 0.0F;
-            const auto result = std::from_chars(input_.data() + start, input_.data() + at_, value);
-            if (result.ec != std::errc{} || result.ptr != input_.data() + at_ ||
-                !std::isfinite(value)) {
+            const auto result = std::from_chars(first, last, value);
+            if (result.ec != std::errc{} || !std::isfinite(value)) {
                 at_ = save;
                 return false;
             }
+            at_ = static_cast<std::size_t>(result.ptr - input_.data());
             out.push_back(value);
             skip();
             if (at_ < input_.size() && input_[at_] == ',') { ++at_; continue; }
@@ -1067,6 +1053,40 @@ private:
         }
         end();
 
+        if (limit && *limit != 0 && order.size() == 1
+            && !order[0].descending && order[0].expr.query) {
+            const auto& key = order[0].expr;
+            std::optional<IntegerEquality> equality;
+            if (filters.size() == 1 && filters[0].op == Op::Equal) {
+                if (const auto* value = std::get_if<std::int64_t>(&filters[0].value))
+                    equality = IntegerEquality{filters[0].column, *value};
+            }
+            std::vector<bool> same_distance;
+            same_distance.reserve(projection.size());
+            for (const auto& e : projection)
+                same_distance.push_back(e.column == key.column && e.query == key.query);
+
+            std::uint64_t count = 0;
+            Row values;
+            values.reserve(projection.size());
+            const auto emit = [&](const Row& row, double distance) {
+                values.clear();
+                for (std::size_t i = 0; i < projection.size(); ++i)
+                    values.push_back(same_distance[i] ? Value(distance) : evaluate(projection[i], row));
+                if (count == 0) result_header(projection);
+                result_row(values);
+                ++count;
+                return true;
+            };
+            if (db_.scan_vector_index(s, key.column, *key.query, static_cast<std::size_t>(*limit),
+                    approximate_, !filters.empty(),
+                    [&](const Row& row) { return matches(filters, row); }, emit, equality)) {
+                if (count == 0) result_header(projection);
+                out_.end(count);
+                return;
+            }
+        }
+
         const auto better = [&](const ResultRow& a, const ResultRow& b) {
             for (std::size_t i = 0; i < order.size(); ++i) {
                 const auto cmp = compare(a.keys[i], b.keys[i]);
@@ -1109,18 +1129,7 @@ private:
                 }
                 return true;
             };
-            const bool use_index = limit && order.size() == 1
-                && !order[0].descending && order[0].expr.query;
-            std::optional<IntegerEquality> equality;
-            if (filters.size() == 1 && filters[0].op == Op::Equal) {
-                if (const auto* key = std::get_if<std::int64_t>(&filters[0].value))
-                    equality = IntegerEquality{filters[0].column, *key};
-            }
-            if (!use_index || !db_.scan_vector_index(s, order[0].expr.column, *order[0].expr.query,
-                    static_cast<std::size_t>(*limit), approximate_, !filters.empty(),
-                    [&](const Row& row) { return matches(filters, row); }, consume, equality)) {
-                db_.scan(s, consume);
-            }
+            db_.scan(s, consume);
         }
         if (sorter) {
             // Prepare (including intermediate merges) before the result header

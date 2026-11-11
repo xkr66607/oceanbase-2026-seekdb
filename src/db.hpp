@@ -43,6 +43,7 @@ struct Schema {
 struct IntegerEquality { std::size_t column; std::int64_t value; };
 using Predicate = std::function<bool(const Row&)>;
 using Visitor = std::function<bool(Row&&)>;
+using IndexVisitor = std::function<bool(const Row&, double)>;
 
 class Database {
 public:
@@ -62,7 +63,7 @@ public:
     const std::filesystem::path& directory() const;
     bool scan_vector_index(const Schema& schema, std::size_t column, const Vector& query,
                            std::size_t limit, bool approximate, bool filtered,
-                           const Predicate& filter, const Visitor& visit,
+                           const Predicate& filter, const IndexVisitor& visit,
                            const std::optional<IntegerEquality>& equality);
     void begin();
     void commit();

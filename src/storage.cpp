@@ -27,6 +27,11 @@ constexpr std::size_t header_size = 13;
 constexpr char magic[] = "MVD1";
 enum class Record : unsigned char { Schema = 1, Put, Erase, Commit };
 
+bool little_endian() {
+    const std::uint16_t one = 1;
+    return *reinterpret_cast<const unsigned char*>(&one) == 1;
+}
+
 void put32(std::string& b, std::uint32_t v) {
     for (unsigned i = 0; i < 32; i += 8) b.push_back(static_cast<char>(v >> i));
 }
@@ -68,8 +73,14 @@ public:
         return s;
     }
     Vector vec(std::uint32_t dimension) {
-        require(std::size_t(dimension) * sizeof(float));
+        const auto bytes = std::size_t(dimension) * sizeof(float);
+        require(bytes);
         Vector v(dimension);
+        if (little_endian()) {
+            std::memcpy(v.data(), data_.data() + offset_, bytes);
+            offset_ += bytes;
+            return v;
+        }
         for (auto& x : v) {
             const auto bits = u32();
             std::memcpy(&x, &bits, sizeof x);
@@ -91,17 +102,38 @@ private:
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559, "IEEE float32 required");
 
 std::uint32_t crc32(Record kind, std::string_view bytes) {
-    static const auto table = [] {
-        std::array<std::uint32_t, 256> result{};
-        for (std::uint32_t i = 0; i < result.size(); ++i) {
+    static const auto tables = [] {
+        std::array<std::array<std::uint32_t, 256>, 8> result{};
+        for (std::uint32_t i = 0; i < result[0].size(); ++i) {
             auto c = i;
             for (int k = 0; k < 8; ++k) c = (c >> 1) ^ ((c & 1) ? 0xedb88320U : 0);
-            result[i] = c;
+            result[0][i] = c;
+        }
+        for (std::size_t lane = 1; lane < result.size(); ++lane) {
+            for (std::size_t i = 0; i < result[lane].size(); ++i) {
+                const auto c = result[lane - 1][i];
+                result[lane][i] = result[0][c & 255] ^ (c >> 8);
+            }
         }
         return result;
     }();
-    auto crc = table[(0xffffffffU ^ static_cast<unsigned char>(kind)) & 255] ^ 0xffffffU;
-    for (unsigned char c : bytes) crc = table[(crc ^ c) & 255] ^ (crc >> 8);
+    auto crc = tables[0][(0xffffffffU ^ static_cast<unsigned char>(kind)) & 255] ^ 0xffffffU;
+    const auto* data = reinterpret_cast<const unsigned char*>(bytes.data());
+    auto remaining = bytes.size();
+    // Eight independent lookups preserve the existing IEEE CRC32 polynomial.
+    while (remaining >= 8) {
+        std::uint32_t word;
+        if (little_endian()) std::memcpy(&word, data, sizeof(word));
+        else word = std::uint32_t(data[0]) | (std::uint32_t(data[1]) << 8)
+            | (std::uint32_t(data[2]) << 16) | (std::uint32_t(data[3]) << 24);
+        word ^= crc;
+        crc = tables[7][word & 255] ^ tables[6][(word >> 8) & 255]
+            ^ tables[5][(word >> 16) & 255] ^ tables[4][word >> 24]
+            ^ tables[3][data[4]] ^ tables[2][data[5]] ^ tables[1][data[6]] ^ tables[0][data[7]];
+        remaining -= 8;
+        data += 8;
+    }
+    for (; remaining != 0; --remaining) crc = tables[0][(crc ^ *data++) & 255] ^ (crc >> 8);
     return crc ^ 0xffffffffU;
 }
 
@@ -326,13 +358,19 @@ std::string encode_row(const Schema& s, std::int64_t id, const Row& row) {
         switch (s.columns[i].kind) {
         case Kind::Bigint: put64(b, static_cast<std::uint64_t>(std::get<std::int64_t>(row[i]))); break;
         case Kind::Varchar: put_string(b, std::get<std::string>(row[i])); break;
-        case Kind::Vector:
-            for (float x : std::get<Vector>(row[i])) {
-                std::uint32_t bits;
-                std::memcpy(&bits, &x, sizeof bits);
-                put32(b, bits);
+        case Kind::Vector: {
+            const auto& vector = std::get<Vector>(row[i]);
+            if (little_endian()) {
+                b.append(reinterpret_cast<const char*>(vector.data()), vector.size() * sizeof(float));
+            } else {
+                for (float x : vector) {
+                    std::uint32_t bits;
+                    std::memcpy(&bits, &x, sizeof bits);
+                    put32(b, bits);
+                }
             }
             break;
+        }
         }
     }
     return b;
@@ -659,7 +697,7 @@ const std::filesystem::path& Database::directory() const { return impl_->journal
 
 bool Database::scan_vector_index(const Schema& s, std::size_t column, const Vector& query, std::size_t limit,
                                  bool approximate, bool filtered, const Predicate& filter,
-                                 const Visitor& visit, const std::optional<IntegerEquality>& equality) {
+                                 const IndexVisitor& visit, const std::optional<IntegerEquality>& equality) {
     auto* index = impl_->load_index(s);
     if (!index || index->column() != column) return false;
     index->query(query, limit, approximate && !s.vector_index.empty(), filtered, filter, visit, equality);

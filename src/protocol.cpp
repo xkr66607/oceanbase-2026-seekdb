@@ -10,6 +10,10 @@
 #include <stdexcept>
 #include <string_view>
 
+#if defined(__x86_64__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
+
 namespace mvd {
 namespace {
 
@@ -43,6 +47,30 @@ void append_utf8(std::string& out, unsigned code) {
     }
 }
 
+// Find the first byte that needs JSON string handling. Loads never cross
+// the supplied end, and the ordinary scanner still validates escaped tails.
+std::size_t plain_string_end(const std::string& text, std::size_t at) {
+#if defined(__x86_64__) || defined(_M_X64)
+    const auto quote = _mm_set1_epi8('"');
+    const auto escape = _mm_set1_epi8('\\');
+    const auto max_control = _mm_set1_epi8(0x1f);
+    while (text.size() - at >= 16) {
+        const auto block = _mm_loadu_si128(reinterpret_cast<const __m128i*>(text.data() + at));
+        const auto controls = _mm_cmpeq_epi8(_mm_min_epu8(block, max_control), block);
+        const auto special = _mm_or_si128(controls, _mm_or_si128(_mm_cmpeq_epi8(block, quote),
+                                                               _mm_cmpeq_epi8(block, escape)));
+        if (_mm_movemask_epi8(special)) break;
+        at += 16;
+    }
+#endif
+    while (at < text.size()) {
+        const auto byte = static_cast<unsigned char>(text[at]);
+        if (byte < 0x20 || byte == '"' || byte == '\\') break;
+        ++at;
+    }
+    return at;
+}
+
 class Scanner {
 public:
     explicit Scanner(const std::string& text) : text_(text) {}
@@ -70,7 +98,13 @@ public:
 
     std::string string() {
         expect('"');
-        std::string out;
+        const auto begin = position_;
+        position_ = plain_string_end(text_, position_);
+        if (position_ < text_.size() && text_[position_] == '"') {
+            ++position_;
+            return text_.substr(begin, position_ - begin - 1);
+        }
+        std::string out(text_, begin, position_ - begin);
         for (;;) {
             if (position_ >= text_.size()) throw ParseError("unterminated JSON string");
             const unsigned char c = static_cast<unsigned char>(text_[position_++]);
