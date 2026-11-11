@@ -351,8 +351,10 @@ std::string encode_key(const Schema& s, std::int64_t id) {
     return b;
 }
 
-std::string encode_row(const Schema& s, std::int64_t id, const Row& row) {
-    auto b = encode_key(s, id);
+void encode_row(std::string& b, const Schema& s, std::int64_t id, const Row& row) {
+    b.clear();
+    put_string(b, s.name);
+    put64(b, static_cast<std::uint64_t>(id));
     for (std::size_t i = 0; i < row.size(); ++i) {
         if (i == s.primary) continue;
         switch (s.columns[i].kind) {
@@ -373,7 +375,6 @@ std::string encode_row(const Schema& s, std::int64_t id, const Row& row) {
         }
         }
     }
-    return b;
 }
 
 Row decode_row(const Schema& s, std::string_view bytes) {
@@ -647,11 +648,13 @@ std::uint64_t Database::insert(const std::string& name, std::vector<Row> rows) {
     const auto& s = schema(name);
     return impl_->statement([&](Delta& changes) {
         auto& edits = changes.rows[name];
+        std::string payload;
         for (const auto& row : rows) {
             const auto id = std::get<std::int64_t>(row[s.primary]);
-            if (edits.count(id) || impl_->contains(name, id)) throw SqlError("DUPLICATE_KEY", "duplicate primary key");
-            const auto loc = impl_->journal.append(Record::Put, encode_row(s, id, row));
-            edits.emplace(id, loc);
+            const auto [edit, inserted] = edits.try_emplace(id, Location{});
+            if (!inserted || impl_->contains(name, id)) throw SqlError("DUPLICATE_KEY", "duplicate primary key");
+            encode_row(payload, s, id, row);
+            edit->second = impl_->journal.append(Record::Put, payload);
         }
         return rows.size();
     });
@@ -663,11 +666,13 @@ std::uint64_t Database::update(const std::string& name, const Predicate& predica
     if (assignments.count(s.primary)) throw SqlError("UNSUPPORTED", "primary key update is unsupported");
     return impl_->statement([&](Delta& changes) {
         auto& edits = changes.rows[name];
+        std::string payload;
         impl_->scan(s, [&](Row&& row) {
             if (predicate(row)) {
                 const auto id = std::get<std::int64_t>(row[s.primary]);
                 for (const auto& [column, value] : assignments) row[column] = value;
-                edits.emplace(id, impl_->journal.append(Record::Put, encode_row(s, id, row)));
+                encode_row(payload, s, id, row);
+                edits.emplace(id, impl_->journal.append(Record::Put, payload));
             }
             return true;
         });

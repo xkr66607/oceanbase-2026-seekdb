@@ -184,10 +184,10 @@ private:
     // Every discarded approximate distance is at least the cutoff. Subsequent
     // compactions can only lower it.
     static void compact(std::vector<Prefilter>& buffer, std::size_t keep, PrefilterCutoff& cutoff) {
-        std::nth_element(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(keep),
-                         buffer.end());
+        const auto last_kept = buffer.begin() + static_cast<std::ptrdiff_t>(keep - 1);
+        std::nth_element(buffer.begin(), last_kept, buffer.end());
+        cutoff.squared = last_kept->squared;
         buffer.resize(keep);
-        cutoff.squared = std::max_element(buffer.begin(), buffer.end())->squared;
         cutoff.discarded = true;
     }
 
@@ -398,15 +398,26 @@ private:
                      capacity, buffer, cutoff);
             });
         }
-        refine(buffer, qd, limit, best);
-        if (!cutoff.discarded) return true;
         // Each input differs from its code by at most half a step. The reverse
         // triangle inequality bounds the L2 error by sqrt(dimensions) steps.
         // Include slack for the float cutoff and scalar double computation.
         const double margin = (4.0 * dimensions_ + 16.0) * std::numeric_limits<double>::epsilon();
-        const double lower = (std::sqrt(cutoff.squared * (1.0 - std::numeric_limits<float>::epsilon()))
-            - std::sqrt(static_cast<double>(dimensions_)) * (1.0 + margin)) * packed_step_ * (1.0 - margin);
-        if (best.size() == limit && best.top().distance < lower) return true;
+        const double error = std::sqrt(static_cast<double>(dimensions_)) * (1.0 + margin);
+        const double scale = packed_step_ * (1.0 - margin);
+        const auto lower_bound = [&](float squared) {
+            return (std::sqrt(squared * (1.0 - std::numeric_limits<float>::epsilon())) - error) * scale;
+        };
+        if (buffer.size() > limit) {
+            // Seed the exact heap with the nearest packed candidates to make
+            // its cutoff useful immediately. Strict comparison preserves ties.
+            std::nth_element(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(limit), buffer.end());
+        }
+        for (const auto& item : buffer) {
+            if (best.size() == limit && best.top().distance < lower_bound(item.squared)) continue;
+            offer({distance_of(vector_at(item.row), qd), item.id, item.row}, limit, best);
+        }
+        if (!cutoff.discarded || (best.size() == limit && best.top().distance < lower_bound(cutoff.squared)))
+            return true;
         buffer.clear();
         best = {};
         return false;
