@@ -2,11 +2,11 @@
   "material": {
     "state": "learning-evidence",
     "rubric_version": "agent-learning-evidence-v3-unbounded",
-    "summary": "9条已有学习链按人类原话、实际结果和纠错对照组织；保留失败预测与适用边界。新候选的5个关键场景已独立复验，新增工具日志仅辅助核对，不作为新增学生贡献。",
+    "summary": "9条学习链保留人类原话、失败预测和适用边界；新增5个场景在81e1ef快照版本独立复验；另附3个未采用的性能失败实验，分别绑定候选镜像、二进制、源码、命令和结果，只作工程证据，不计入学生贡献。历史 c_review/r064 保留其真实历史绑定；c_target/r065 是目标快照新增证据，二者不混读。",
     "scope": "MiniVectorDB 加赛。涉及过滤 TopK、事务、Unicode、float32、召回率门槛和写入性能对照。",
-    "provenance": "r003–r006 与原有团队材料一致。其余人类发言按队友交接文件原样保留，本次未取得其原始聊天导出；不补写人类发言。历史工具实测与本次独立复验分别署名和绑定源码版本。",
+    "provenance": "r003–r006 与原有团队材料一致；其余人类发言按队友交接文件原样保留，本次未取得其原始聊天导出，不补写人类发言。历史工具实测绑定 c_review；本轮 5 个场景绑定 c_target_81e1ef；失败实验绑定各自的 c_sweep_skip* 候选。Codex通过已认证GitHub API完成81e1ef提交及9个构建输入核验；DSH先前无凭据的失败仅为历史观测。",
     "redactions": "角色使用代称，未提供账号或凭据。重复运行日志和背景摘要经整理；保留支持各条结论的原始输入、输出与代表数据。",
-    "review_status": "材料本地格式和证据复核通过；平台上次Prompt状态待官方复核，尚不能确认失效根因",
+    "review_status": "严格JSON、官方128KiB大小限制、31条RFC6901引用及240字符限制通过；历史与目标版本分开；81e1ef远端提交及9个构建输入已核验；平台接受度与此前错误根因仍NOT VERIFIED。",
     "evidence_map": [
       {
         "unit": "u001",
@@ -119,7 +119,25 @@
           "r063"
         ]
       }
-    ]
+    ],
+    "official_constraints": {
+      "source": "https://oceanbase.yuque.com/org-wiki-obtech-vh7w9r/hc3pio/lg8enxlmwg69unt6",
+      "path": "agent/conversation.json",
+      "encoding": "UTF-8",
+      "top_level": "object",
+      "max_bytes": 131072,
+      "max_quote_characters": 240,
+      "rubric": "agent-learning-evidence-v3-unbounded",
+      "note": "题面允许自组织内部字段；平台后端评审实现及错误根因未知。"
+    },
+    "platform_error_user_copy": {
+      "text": "Prompt结果无效、待复核、超出平台0–100范围或缺少材料摘要，本项不参与排名；未截断或换算本地分数。",
+      "source": "用户在本聊天中复制提供的界面错误文本；不是原始HTTP响应",
+      "request_id": null,
+      "trace_id": null,
+      "http_status": null,
+      "root_cause": "NOT VERIFIED"
+    }
   },
   "participants": [
     {
@@ -199,6 +217,98 @@
       },
       "note": "11月11日交接候选加候选池调整；区别于 c11 历史证据版本。此次 Prompt 仅修改材料，不改变已验证生产源码。 源码摘要已按最终Git内容重算，原归档CRLF与LF差异不改变已验证镜像。",
       "source_hash_normalization": "最终Git文件内容，使用LF换行"
+    },
+    {
+      "id": "c_target_81e1ef",
+      "base_commit": "81e1ef3543ab15732d7d83596e0160adcc3b14b4",
+      "source_origin": "DSH 当时缺少私有仓库凭据，未认证请求失败；Codex 于2026-11-12通过已认证GitHub API在 xkr66607/oceanbase-2026-seekdb 核验完整81e1ef提交，并将目标快照8个源文件及Dockerfile逐字节、Git blob及SHA-256与该提交树核对，9/9一致。随后导入经对象哈希验证的精确Git对象，建立该SHA的独立工作区。",
+      "dirty": null,
+      "image": "mvd-r10:target-exact",
+      "image_id": "sha256:e3f107ba471e6e2150e1c814256b99373a7d6a2df355c0883eb5884d4bfeced7",
+      "linux_binary_sha256": "4d34ac75f5b8ba225ebc7eca5c397d9055d1df0a34abca1d223256382ea80643",
+      "source_file_sha256": {
+        "db.hpp": "25bb0728880af5238e3b7c68bc33864ff0fe10f42fae9568f05835fdeb23d1cb",
+        "main.cpp": "0c9458e5f7d1eb562db17ce20e38f7c0f48c7633b90d77059b178b98ef964c93",
+        "protocol.cpp": "9047ba1bf3dc1b170f8bee75271cffbff67c20e5a404b45360a04e58b8100c08",
+        "protocol.hpp": "f7d3ffb66ffbc4e357d7307e0587430eb8e1eaa3eb182fa7fe239151cb4004c7",
+        "sql.cpp": "225a3d18968e9e22e364133305f65fac9050b00e0b3a19ba29a9251e57b27ae6",
+        "sql.hpp": "30ef115c005c7109bb48960d2b17b545e3b52e02572e65f2f14e6ad988b43f71",
+        "storage.cpp": "05d65fb8c39f36ef91330c5304d5ded8df4e31dd00b8a4b4a3897bdb75dd2f7b",
+        "vector_index.hpp": "eaca0358b85b7f82d03413c3801fd52acb5fcbcd89bce346e42c2c11e866b9ac"
+      },
+      "note": "r065及R10测试输出继续绑定原目标镜像，测试内容和二进制未改变。本次仅更新来源核验元数据，没有重跑或新增运行态测试；平台Prompt是否接受仍NOT VERIFIED。",
+      "repository": "https://github.com/xkr66607/oceanbase-2026-seekdb",
+      "remote_verification": {
+        "status": "VERIFIED",
+        "commit": "81e1ef3543ab15732d7d83596e0160adcc3b14b4",
+        "tree": "3bde6781345aeabb5f99d1675dc100013389f873",
+        "method": "authenticated GitHub API and Git object hash comparison",
+        "build_inputs_matched": 9,
+        "line_endings": "Snapshot and canonical Git blobs are LF; Windows worktree CRLF is normalized only for comparison."
+      }
+    },
+    {
+      "id": "c_sweep_skip",
+      "base_commit": "81e1ef3543ab15732d7d83596e0160adcc3b14b4",
+      "source_origin": "用户提供的 81e1ef 快照基础上修改 vector_index.hpp 的本地候选；修改见 build/r10/cand-sweep-skip.diff 及 build/r10/candidates/sweep-skip/src/。GitHub 固定 SHA 未解析，候选源码来自本地树而非远端提交。",
+      "dirty": true,
+      "image": "mvd-r10:cand-sweep-skip",
+      "image_id": "sha256:5adb67eb540532633ec9ab3d12f992774fe9ccbfe8e0b242bc1ec5a2dcc65ecb",
+      "linux_binary_sha256": "4d9bde0be754f4b9fb69da9c3284d6006f8d2aa4562b90833ee34f4175053778",
+      "source_file_sha256": {
+        "db.hpp": "25bb0728880af5238e3b7c68bc33864ff0fe10f42fae9568f05835fdeb23d1cb",
+        "main.cpp": "0c9458e5f7d1eb562db17ce20e38f7c0f48c7633b90d77059b178b98ef964c93",
+        "protocol.cpp": "9047ba1bf3dc1b170f8bee75271cffbff67c20e5a404b45360a04e58b8100c08",
+        "protocol.hpp": "f7d3ffb66ffbc4e357d7307e0587430eb8e1eaa3eb182fa7fe239151cb4004c7",
+        "sql.cpp": "225a3d18968e9e22e364133305f65fac9050b00e0b3a19ba29a9251e57b27ae6",
+        "sql.hpp": "30ef115c005c7109bb48960d2b17b545e3b52e02572e65f2f14e6ad988b43f71",
+        "storage.cpp": "05d65fb8c39f36ef91330c5304d5ded8df4e31dd00b8a4b4a3897bdb75dd2f7b",
+        "vector_index.hpp": "5bb49ad84da639cf6068308a50e5327682e37f168d06c0b5054bea53a60ae883"
+      },
+      "source_hash_normalization": "本地文件原始字节；8 个源文件均为 LF，无 CRLF/BOM",
+      "note": "未采用。该候选只为检验 128 维 sweep 前缀 bound 跳过；与目标树仅 vector_index.hpp 不同。A/B 结果仅本机，不进入最终树。"
+    },
+    {
+      "id": "c_sweep_skip2",
+      "base_commit": "81e1ef3543ab15732d7d83596e0160adcc3b14b4",
+      "source_origin": "用户提供的 81e1ef 快照基础上修改 vector_index.hpp 的本地候选；修改见 build/r10/cand-sweep-skip.diff 及 build/r10/candidates/sweep-skip2/src/。GitHub 固定 SHA 未解析，候选源码来自本地树而非远端提交。",
+      "dirty": true,
+      "image": "mvd-r10:cand-sweep-skip2",
+      "image_id": "sha256:2e910a219cb1e88b8361d984cb8b52f35797f7a4fcf92b8e478971e9aa151645",
+      "linux_binary_sha256": "26cc3e82705095cf25b049f19908aeb7cfb516146ae371bc29a94249382245b5",
+      "source_file_sha256": {
+        "db.hpp": "25bb0728880af5238e3b7c68bc33864ff0fe10f42fae9568f05835fdeb23d1cb",
+        "main.cpp": "0c9458e5f7d1eb562db17ce20e38f7c0f48c7633b90d77059b178b98ef964c93",
+        "protocol.cpp": "9047ba1bf3dc1b170f8bee75271cffbff67c20e5a404b45360a04e58b8100c08",
+        "protocol.hpp": "f7d3ffb66ffbc4e357d7307e0587430eb8e1eaa3eb182fa7fe239151cb4004c7",
+        "sql.cpp": "225a3d18968e9e22e364133305f65fac9050b00e0b3a19ba29a9251e57b27ae6",
+        "sql.hpp": "30ef115c005c7109bb48960d2b17b545e3b52e02572e65f2f14e6ad988b43f71",
+        "storage.cpp": "05d65fb8c39f36ef91330c5304d5ded8df4e31dd00b8a4b4a3897bdb75dd2f7b",
+        "vector_index.hpp": "84b517a799e9f0ee7026d4f8883d9506d4c70645bc69352db5dd53b32e435069"
+      },
+      "source_hash_normalization": "本地文件原始字节；8 个源文件均为 LF，无 CRLF/BOM",
+      "note": "未采用。该候选只为检验 128 维 sweep 前缀 bound 跳过；与目标树仅 vector_index.hpp 不同。A/B 结果仅本机，不进入最终树。"
+    },
+    {
+      "id": "c_sweep_skip8",
+      "base_commit": "81e1ef3543ab15732d7d83596e0160adcc3b14b4",
+      "source_origin": "用户提供的 81e1ef 快照基础上修改 vector_index.hpp 的本地候选；修改见 build/r10/cand-sweep-skip.diff 及 build/r10/candidates/sweep-skip8/src/。GitHub 固定 SHA 未解析，候选源码来自本地树而非远端提交。",
+      "dirty": true,
+      "image": "mvd-r10:cand-sweep-skip8",
+      "image_id": "sha256:d6dc3976a48071d080f2d91d00be612fe951c1e275199d2faf5eaea81f5ed79a",
+      "linux_binary_sha256": "ec6d9d07670861a3a324e58ccb3956293f22a137afe52682b93c57bb9163709c",
+      "source_file_sha256": {
+        "db.hpp": "25bb0728880af5238e3b7c68bc33864ff0fe10f42fae9568f05835fdeb23d1cb",
+        "main.cpp": "0c9458e5f7d1eb562db17ce20e38f7c0f48c7633b90d77059b178b98ef964c93",
+        "protocol.cpp": "9047ba1bf3dc1b170f8bee75271cffbff67c20e5a404b45360a04e58b8100c08",
+        "protocol.hpp": "f7d3ffb66ffbc4e357d7307e0587430eb8e1eaa3eb182fa7fe239151cb4004c7",
+        "sql.cpp": "225a3d18968e9e22e364133305f65fac9050b00e0b3a19ba29a9251e57b27ae6",
+        "sql.hpp": "30ef115c005c7109bb48960d2b17b545e3b52e02572e65f2f14e6ad988b43f71",
+        "storage.cpp": "05d65fb8c39f36ef91330c5304d5ded8df4e31dd00b8a4b4a3897bdb75dd2f7b",
+        "vector_index.hpp": "dbba9a613460bbe7ebb589d34a216623a3ee4b98f4ed87987e10f8ff0ebea466"
+      },
+      "source_hash_normalization": "本地文件原始字节；8 个源文件均为 LF，无 CRLF/BOM",
+      "note": "未采用。该候选只为检验 128 维 sweep 前缀 bound 跳过；与目标树仅 vector_index.hpp 不同。A/B 结果仅本机，不进入最终树。"
     }
   ],
   "records": [
@@ -1119,6 +1229,62 @@
       "stdout": "{\"case\":\"atomic-existing\",\"trace\":[{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":2,\"op\":\"execute\",\"sql\":\"CREATE TABLE t (id BIGINT PRIMARY KEY,v VARCHAR(16));\",\"search_mode\":\"exact\"},\"response\":{\"id\":2,\"ok\":true}},{\"request\":{\"id\":3,\"op\":\"execute\",\"sql\":\"BEGIN;\",\"search_mode\":\"exact\"},\"response\":{\"id\":3,\"ok\":true}},{\"request\":{\"id\":4,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (1,'baseline');\",\"search_mode\":\"exact\"},\"response\":{\"id\":4,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":5,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (2,'new'),(1,'duplicate');\",\"search_mode\":\"exact\"},\"response\":{\"id\":5,\"ok\":false,\"error\":{\"code\":\"DUPLICATE_KEY\",\"message\":\"duplicate primary key\"}}},{\"request\":{\"id\":6,\"op\":\"execute\",\"sql\":\"SELECT * FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":6,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"baseline\"]]}},{\"request\":{\"id\":7,\"op\":\"execute\",\"sql\":\"COMMIT;\",\"search_mode\":\"exact\"},\"response\":{\"id\":7,\"ok\":true}},{\"request\":{\"id\":8,\"op\":\"shutdown\"},\"response\":{\"id\":8,\"ok\":true}},{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":10,\"op\":\"execute\",\"sql\":\"SELECT * FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":10,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"baseline\"]]}},{\"request\":{\"id\":11,\"op\":\"shutdown\"},\"response\":{\"id\":11,\"ok\":true}}]}\n{\"case\":\"atomic-intra-batch\",\"trace\":[{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":2,\"op\":\"execute\",\"sql\":\"CREATE TABLE t (id BIGINT PRIMARY KEY,v VARCHAR(16));\",\"search_mode\":\"exact\"},\"response\":{\"id\":2,\"ok\":true}},{\"request\":{\"id\":3,\"op\":\"execute\",\"sql\":\"BEGIN;\",\"search_mode\":\"exact\"},\"response\":{\"id\":3,\"ok\":true}},{\"request\":{\"id\":4,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (1,'baseline');\",\"search_mode\":\"exact\"},\"response\":{\"id\":4,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":5,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (7,'a'),(9,'b'),(7,'c');\",\"search_mode\":\"exact\"},\"response\":{\"id\":5,\"ok\":false,\"error\":{\"code\":\"DUPLICATE_KEY\",\"message\":\"duplicate primary key\"}}},{\"request\":{\"id\":6,\"op\":\"execute\",\"sql\":\"SELECT * FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":6,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"baseline\"]]}},{\"request\":{\"id\":7,\"op\":\"execute\",\"sql\":\"COMMIT;\",\"search_mode\":\"exact\"},\"response\":{\"id\":7,\"ok\":true}},{\"request\":{\"id\":8,\"op\":\"shutdown\"},\"response\":{\"id\":8,\"ok\":true}},{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":10,\"op\":\"execute\",\"sql\":\"SELECT * FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":10,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"baseline\"]]}},{\"request\":{\"id\":11,\"op\":\"shutdown\"},\"response\":{\"id\":11,\"ok\":true}}]}\n{\"case\":\"filtered-update\",\"trace\":[{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":2,\"op\":\"execute\",\"sql\":\"CREATE TABLE t (id BIGINT PRIMARY KEY,g VARCHAR(2),e VECTOR(2));\",\"search_mode\":\"exact\"},\"response\":{\"id\":2,\"ok\":true}},{\"request\":{\"id\":3,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (1,'A',[0,0]),(2,'B',[3,4]),(3,'B',[0,6]);\",\"search_mode\":\"exact\"},\"response\":{\"id\":3,\"ok\":true,\"affected_rows\":3}},{\"request\":{\"id\":4,\"op\":\"execute\",\"sql\":\"CREATE VECTOR INDEX ix ON t(e);\",\"search_mode\":\"exact\"},\"response\":{\"id\":4,\"ok\":true}},{\"request\":{\"id\":5,\"op\":\"execute\",\"sql\":\"SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM t WHERE g='B' ORDER BY d LIMIT 1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":5,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,5]]}},{\"request\":{\"id\":6,\"op\":\"execute\",\"sql\":\"BEGIN;\",\"search_mode\":\"exact\"},\"response\":{\"id\":6,\"ok\":true}},{\"request\":{\"id\":7,\"op\":\"execute\",\"sql\":\"UPDATE t SET g='B',e=[1,1] WHERE id=1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":7,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":8,\"op\":\"execute\",\"sql\":\"SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM t WHERE g='B' ORDER BY d LIMIT 1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":8,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1.4142135623730951]]}},{\"request\":{\"id\":9,\"op\":\"execute\",\"sql\":\"ROLLBACK;\",\"search_mode\":\"exact\"},\"response\":{\"id\":9,\"ok\":true}},{\"request\":{\"id\":10,\"op\":\"execute\",\"sql\":\"SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM t WHERE g='B' ORDER BY d LIMIT 1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":10,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,5]]}},{\"request\":{\"id\":11,\"op\":\"shutdown\"},\"response\":{\"id\":11,\"ok\":true}}]}\n{\"case\":\"unicode\",\"trace\":[{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":2,\"op\":\"execute\",\"sql\":\"CREATE TABLE t (id BIGINT PRIMARY KEY,v VARCHAR(2));\",\"search_mode\":\"exact\"},\"response\":{\"id\":2,\"ok\":true}},{\"request\":{\"id\":3,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (1,'中😀');\",\"search_mode\":\"exact\"},\"response\":{\"id\":3,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":4,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (2,'😀😀😀');\",\"search_mode\":\"exact\"},\"response\":{\"id\":4,\"ok\":false,\"error\":{\"code\":\"LENGTH\",\"message\":\"VARCHAR character length exceeded\"}}},{\"request\":{\"id\":5,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (3,'中文');\",\"search_mode\":\"exact\"},\"response\":{\"id\":5,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":6,\"op\":\"execute\",\"sql\":\"SELECT * FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":6,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"中😀\"],[3,\"中文\"]]}},{\"request\":{\"id\":7,\"op\":\"execute\",\"sql\":\"CREATE TABLE u (id BIGINT PRIMARY KEY,v VARCHAR(1));\",\"search_mode\":\"exact\"},\"response\":{\"id\":7,\"ok\":true}},{\"request\":{\"id\":8,\"op\":\"execute\",\"sql\":\"INSERT INTO u VALUES (1,'é');\",\"search_mode\":\"exact\"},\"response\":{\"id\":8,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":9,\"op\":\"execute\",\"sql\":\"INSERT INTO u VALUES (2,'é');\",\"search_mode\":\"exact\"},\"response\":{\"id\":9,\"ok\":false,\"error\":{\"code\":\"LENGTH\",\"message\":\"VARCHAR character length exceeded\"}}},{\"request\":{\"id\":10,\"op\":\"shutdown\"},\"response\":{\"id\":10,\"ok\":true}},{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":12,\"op\":\"execute\",\"sql\":\"SELECT * FROM u;\",\"search_mode\":\"exact\"},\"response\":{\"id\":12,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"é\"]]}},{\"request\":{\"id\":13,\"op\":\"shutdown\"},\"response\":{\"id\":13,\"ok\":true}}]}\n{\"case\":\"float32\",\"trace\":[{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":2,\"op\":\"execute\",\"sql\":\"CREATE TABLE t (id BIGINT PRIMARY KEY,e VECTOR(2));\",\"search_mode\":\"exact\"},\"response\":{\"id\":2,\"ok\":true}},{\"request\":{\"id\":3,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (1,[3.4e38,-1]);\",\"search_mode\":\"exact\"},\"response\":{\"id\":3,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":4,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (2,[3.5e38,0]);\",\"search_mode\":\"exact\"},\"response\":{\"id\":4,\"ok\":false,\"error\":{\"code\":\"TYPE\",\"message\":\"expected a finite float32 coordinate\"}}},{\"request\":{\"id\":5,\"op\":\"shutdown\"},\"response\":{\"id\":5,\"ok\":true}},{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":7,\"op\":\"execute\",\"sql\":\"SELECT id FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":7,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}},{\"request\":{\"id\":8,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (2,[1.00000003,0]),(3,[1.00000001,0]);\",\"search_mode\":\"exact\"},\"response\":{\"id\":8,\"ok\":true,\"affected_rows\":2}},{\"request\":{\"id\":9,\"op\":\"execute\",\"sql\":\"CREATE VECTOR INDEX ix ON t(e);\",\"search_mode\":\"exact\"},\"response\":{\"id\":9,\"ok\":true}},{\"request\":{\"id\":10,\"op\":\"execute\",\"sql\":\"SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM t WHERE id>=2 ORDER BY d LIMIT 1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":10,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,1]]}},{\"request\":{\"id\":11,\"op\":\"shutdown\"},\"response\":{\"id\":11,\"ok\":true}},{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":13,\"op\":\"execute\",\"sql\":\"SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM t WHERE id>=2 ORDER BY d LIMIT 1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":13,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,1]]}},{\"request\":{\"id\":14,\"op\":\"shutdown\"},\"response\":{\"id\":14,\"ok\":true}}]}",
       "exit_code": 0,
       "note": "新产生的独立验证，完整请求和响应在本条stdout中。不是学生发言，不新增独立计分实例。"
+    },
+    {
+      "id": "r065",
+      "author_id": "p_codex_tool",
+      "executor": "p_codex_tool",
+      "role": "tool",
+      "status": "executed_pass",
+      "source_version_id": "c_target_81e1ef",
+      "time": "2026-11-12T14:40:00+08:00",
+      "command": "python3 build/r10/prompt/revalidate.py build/r10/prompt/minivectordb-target build/r10/prompt/revalidation-target.json",
+      "content": "在 81e1ef 目标源码构建的镜像二进制上，本次独立复验5个场景全部通过：两种失败多行INSERT均保留此前成功行；过滤TopK在事务前/内/回滚后依次为id2/id1/id2；Unicode按码点计数且重启后预组合值保留；float32溢出拒绝、失败主键未生效；舍入相等的向量按主键返回，重启一致。",
+      "stdout": "{\"case\":\"atomic-existing\",\"trace\":[{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":2,\"op\":\"execute\",\"sql\":\"CREATE TABLE t (id BIGINT PRIMARY KEY,v VARCHAR(16));\",\"search_mode\":\"exact\"},\"response\":{\"id\":2,\"ok\":true}},{\"request\":{\"id\":3,\"op\":\"execute\",\"sql\":\"BEGIN;\",\"search_mode\":\"exact\"},\"response\":{\"id\":3,\"ok\":true}},{\"request\":{\"id\":4,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (1,'baseline');\",\"search_mode\":\"exact\"},\"response\":{\"id\":4,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":5,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (2,'new'),(1,'duplicate');\",\"search_mode\":\"exact\"},\"response\":{\"id\":5,\"ok\":false,\"error\":{\"code\":\"DUPLICATE_KEY\",\"message\":\"duplicate primary key\"}}},{\"request\":{\"id\":6,\"op\":\"execute\",\"sql\":\"SELECT * FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":6,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"baseline\"]]}},{\"request\":{\"id\":7,\"op\":\"execute\",\"sql\":\"COMMIT;\",\"search_mode\":\"exact\"},\"response\":{\"id\":7,\"ok\":true}},{\"request\":{\"id\":8,\"op\":\"shutdown\"},\"response\":{\"id\":8,\"ok\":true}},{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":10,\"op\":\"execute\",\"sql\":\"SELECT * FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":10,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"baseline\"]]}},{\"request\":{\"id\":11,\"op\":\"shutdown\"},\"response\":{\"id\":11,\"ok\":true}}]}\n{\"case\":\"atomic-intra-batch\",\"trace\":[{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":2,\"op\":\"execute\",\"sql\":\"CREATE TABLE t (id BIGINT PRIMARY KEY,v VARCHAR(16));\",\"search_mode\":\"exact\"},\"response\":{\"id\":2,\"ok\":true}},{\"request\":{\"id\":3,\"op\":\"execute\",\"sql\":\"BEGIN;\",\"search_mode\":\"exact\"},\"response\":{\"id\":3,\"ok\":true}},{\"request\":{\"id\":4,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (1,'baseline');\",\"search_mode\":\"exact\"},\"response\":{\"id\":4,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":5,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (7,'a'),(9,'b'),(7,'c');\",\"search_mode\":\"exact\"},\"response\":{\"id\":5,\"ok\":false,\"error\":{\"code\":\"DUPLICATE_KEY\",\"message\":\"duplicate primary key\"}}},{\"request\":{\"id\":6,\"op\":\"execute\",\"sql\":\"SELECT * FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":6,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"baseline\"]]}},{\"request\":{\"id\":7,\"op\":\"execute\",\"sql\":\"COMMIT;\",\"search_mode\":\"exact\"},\"response\":{\"id\":7,\"ok\":true}},{\"request\":{\"id\":8,\"op\":\"shutdown\"},\"response\":{\"id\":8,\"ok\":true}},{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":10,\"op\":\"execute\",\"sql\":\"SELECT * FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":10,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"baseline\"]]}},{\"request\":{\"id\":11,\"op\":\"shutdown\"},\"response\":{\"id\":11,\"ok\":true}}]}\n{\"case\":\"filtered-update\",\"trace\":[{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":2,\"op\":\"execute\",\"sql\":\"CREATE TABLE t (id BIGINT PRIMARY KEY,g VARCHAR(2),e VECTOR(2));\",\"search_mode\":\"exact\"},\"response\":{\"id\":2,\"ok\":true}},{\"request\":{\"id\":3,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (1,'A',[0,0]),(2,'B',[3,4]),(3,'B',[0,6]);\",\"search_mode\":\"exact\"},\"response\":{\"id\":3,\"ok\":true,\"affected_rows\":3}},{\"request\":{\"id\":4,\"op\":\"execute\",\"sql\":\"CREATE VECTOR INDEX ix ON t(e);\",\"search_mode\":\"exact\"},\"response\":{\"id\":4,\"ok\":true}},{\"request\":{\"id\":5,\"op\":\"execute\",\"sql\":\"SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM t WHERE g='B' ORDER BY d LIMIT 1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":5,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,5]]}},{\"request\":{\"id\":6,\"op\":\"execute\",\"sql\":\"BEGIN;\",\"search_mode\":\"exact\"},\"response\":{\"id\":6,\"ok\":true}},{\"request\":{\"id\":7,\"op\":\"execute\",\"sql\":\"UPDATE t SET g='B',e=[1,1] WHERE id=1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":7,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":8,\"op\":\"execute\",\"sql\":\"SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM t WHERE g='B' ORDER BY d LIMIT 1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":8,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[1,1.4142135623730951]]}},{\"request\":{\"id\":9,\"op\":\"execute\",\"sql\":\"ROLLBACK;\",\"search_mode\":\"exact\"},\"response\":{\"id\":9,\"ok\":true}},{\"request\":{\"id\":10,\"op\":\"execute\",\"sql\":\"SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM t WHERE g='B' ORDER BY d LIMIT 1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":10,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,5]]}},{\"request\":{\"id\":11,\"op\":\"shutdown\"},\"response\":{\"id\":11,\"ok\":true}}]}\n{\"case\":\"unicode\",\"trace\":[{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":2,\"op\":\"execute\",\"sql\":\"CREATE TABLE t (id BIGINT PRIMARY KEY,v VARCHAR(2));\",\"search_mode\":\"exact\"},\"response\":{\"id\":2,\"ok\":true}},{\"request\":{\"id\":3,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (1,'中😀');\",\"search_mode\":\"exact\"},\"response\":{\"id\":3,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":4,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (2,'😀😀😀');\",\"search_mode\":\"exact\"},\"response\":{\"id\":4,\"ok\":false,\"error\":{\"code\":\"LENGTH\",\"message\":\"VARCHAR character length exceeded\"}}},{\"request\":{\"id\":5,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (3,'中文');\",\"search_mode\":\"exact\"},\"response\":{\"id\":5,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":6,\"op\":\"execute\",\"sql\":\"SELECT * FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":6,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"中😀\"],[3,\"中文\"]]}},{\"request\":{\"id\":7,\"op\":\"execute\",\"sql\":\"CREATE TABLE u (id BIGINT PRIMARY KEY,v VARCHAR(1));\",\"search_mode\":\"exact\"},\"response\":{\"id\":7,\"ok\":true}},{\"request\":{\"id\":8,\"op\":\"execute\",\"sql\":\"INSERT INTO u VALUES (1,'é');\",\"search_mode\":\"exact\"},\"response\":{\"id\":8,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":9,\"op\":\"execute\",\"sql\":\"INSERT INTO u VALUES (2,'é');\",\"search_mode\":\"exact\"},\"response\":{\"id\":9,\"ok\":false,\"error\":{\"code\":\"LENGTH\",\"message\":\"VARCHAR character length exceeded\"}}},{\"request\":{\"id\":10,\"op\":\"shutdown\"},\"response\":{\"id\":10,\"ok\":true}},{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":12,\"op\":\"execute\",\"sql\":\"SELECT * FROM u;\",\"search_mode\":\"exact\"},\"response\":{\"id\":12,\"ok\":true,\"columns\":[\"id\",\"v\"],\"rows\":[[1,\"é\"]]}},{\"request\":{\"id\":13,\"op\":\"shutdown\"},\"response\":{\"id\":13,\"ok\":true}}]}\n{\"case\":\"float32\",\"trace\":[{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":2,\"op\":\"execute\",\"sql\":\"CREATE TABLE t (id BIGINT PRIMARY KEY,e VECTOR(2));\",\"search_mode\":\"exact\"},\"response\":{\"id\":2,\"ok\":true}},{\"request\":{\"id\":3,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (1,[3.4e38,-1]);\",\"search_mode\":\"exact\"},\"response\":{\"id\":3,\"ok\":true,\"affected_rows\":1}},{\"request\":{\"id\":4,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (2,[3.5e38,0]);\",\"search_mode\":\"exact\"},\"response\":{\"id\":4,\"ok\":false,\"error\":{\"code\":\"TYPE\",\"message\":\"expected a finite float32 coordinate\"}}},{\"request\":{\"id\":5,\"op\":\"shutdown\"},\"response\":{\"id\":5,\"ok\":true}},{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":7,\"op\":\"execute\",\"sql\":\"SELECT id FROM t ORDER BY id;\",\"search_mode\":\"exact\"},\"response\":{\"id\":7,\"ok\":true,\"columns\":[\"id\"],\"rows\":[[1]]}},{\"request\":{\"id\":8,\"op\":\"execute\",\"sql\":\"INSERT INTO t VALUES (2,[1.00000003,0]),(3,[1.00000001,0]);\",\"search_mode\":\"exact\"},\"response\":{\"id\":8,\"ok\":true,\"affected_rows\":2}},{\"request\":{\"id\":9,\"op\":\"execute\",\"sql\":\"CREATE VECTOR INDEX ix ON t(e);\",\"search_mode\":\"exact\"},\"response\":{\"id\":9,\"ok\":true}},{\"request\":{\"id\":10,\"op\":\"execute\",\"sql\":\"SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM t WHERE id>=2 ORDER BY d LIMIT 1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":10,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,1]]}},{\"request\":{\"id\":11,\"op\":\"shutdown\"},\"response\":{\"id\":11,\"ok\":true}},{\"event\":\"ready\",\"response\":{\"type\":\"ready\"}},{\"request\":{\"id\":13,\"op\":\"execute\",\"sql\":\"SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM t WHERE id>=2 ORDER BY d LIMIT 1;\",\"search_mode\":\"exact\"},\"response\":{\"id\":13,\"ok\":true,\"columns\":[\"id\",\"d\"],\"rows\":[[2,1]]}},{\"request\":{\"id\":14,\"op\":\"shutdown\"},\"response\":{\"id\":14,\"ok\":true}}]}",
+      "exit_code": 0,
+      "note": "新产生的独立验证，完整请求和响应在本条stdout中；不是学生发言，不新增独立计分实例。绑定 c_target_81e1ef，不替换 r064 对 c_review 历史候选的记录。"
+    },
+    {
+      "id": "r066",
+      "author_id": "p_codex_tool",
+      "executor": "p_codex_tool",
+      "role": "tool",
+      "status": "executed_pass",
+      "source_version_id": "c_sweep_skip",
+      "time": "2026-11-12T14:29:37+08:00",
+      "command": "python3 build/r10/bench_jsonl.py --rows 10000 --queries 1000 --dimensions 128 --k 10 --batch 100 --selectivity 0.125 --seed 20261109 --clustered --alternate-order --image mvd-r10:target-exact --image mvd-r10:cand-sweep-skip --rounds 10 --output build/r10/ab/target-sweep-skip-clustered10; python3 build/r10/bench_jsonl.py --rows 10000 --queries 1000 --dimensions 128 --k 10 --batch 100 --selectivity 0.125 --seed 20261109 --alternate-order --image mvd-r10:target-exact --image mvd-r10:cand-sweep-skip --rounds 10 --output build/r10/ab/target-sweep-skip-uniform10",
+      "content": "失败实验，未采用。sweep-skip 在 clustered 无过滤中位数 300.923→244.654 ms（−18.70%，8/10 轮更快），但 uniform 无过滤 161.078→206.855 ms（+28.42%，2/10 更快），过滤也变慢；同镜像对照显示约 13.5% 假效应。没有同时满足双负载方向一致且超过噪声，按预声明门槛拒绝。",
+      "stdout": "{\"image\": \"mvd-r10:target-exact\", \"medians\": {\"write_ms\": 234.6856, \"filtered_query_ms\": 188.1725, \"unfiltered_query_ms\": 300.923, \"filtered_query_median_ms\": 0.3614, \"unfiltered_query_median_ms\": 0.5809, \"index_prepare_ms\": 6.6635, \"write_cpu_ms\": 60.0, \"query_cpu_ms\": 220.0, \"write_memory_peak_bytes\": 9048064}}\n{\"image\": \"mvd-r10:cand-sweep-skip\", \"medians\": {\"write_ms\": 242.0071, \"filtered_query_ms\": 197.619, \"unfiltered_query_ms\": 244.654, \"filtered_query_median_ms\": 0.3673, \"unfiltered_query_median_ms\": 0.4628, \"index_prepare_ms\": 11.408, \"write_cpu_ms\": 55.0, \"query_cpu_ms\": 170.0, \"write_memory_peak_bytes\": 9996288}}\n{\"image\": \"mvd-r10:target-exact\", \"medians\": {\"write_ms\": 125.3705, \"filtered_query_ms\": 150.179, \"unfiltered_query_ms\": 161.0775, \"filtered_query_median_ms\": 0.2845, \"unfiltered_query_median_ms\": 0.3113, \"index_prepare_ms\": -5.4985, \"write_cpu_ms\": 50.0, \"query_cpu_ms\": 75.0, \"write_memory_peak_bytes\": 7970816}}\n{\"image\": \"mvd-r10:cand-sweep-skip\", \"medians\": {\"write_ms\": 124.7312, \"filtered_query_ms\": 192.1815, \"unfiltered_query_ms\": 206.855, \"filtered_query_median_ms\": 0.3411, \"unfiltered_query_median_ms\": 0.3704, \"index_prepare_ms\": 2.225, \"write_cpu_ms\": 50.0, \"query_cpu_ms\": 90.0, \"write_memory_peak_bytes\": 8032256}}",
+      "exit_code": 0,
+      "note": "未采用，不进入目标树。绑定 c_sweep_skip；不是学生发言，不新增独立计分实例。clustered/uniform 原始数据见 build/r10/ab/target-sweep-skip-{clustered10,uniform10}/。"
+    },
+    {
+      "id": "r067",
+      "author_id": "p_codex_tool",
+      "executor": "p_codex_tool",
+      "role": "tool",
+      "status": "executed_pass",
+      "source_version_id": "c_sweep_skip2",
+      "time": "2026-11-12T14:24:43+08:00",
+      "command": "python3 build/r10/bench_jsonl.py --rows 10000 --queries 1000 --dimensions 128 --k 10 --batch 100 --selectivity 0.125 --seed 20261109 --clustered --alternate-order --image mvd-r10:target-exact --image mvd-r10:cand-sweep-skip --image mvd-r10:cand-sweep-skip2 --rounds 5 --output build/r10/ab/sweep-skip2-clustered5; python3 build/r10/bench_jsonl.py --rows 10000 --queries 1000 --dimensions 128 --k 10 --batch 100 --selectivity 0.125 --seed 20261109 --clustered --alternate-order --image mvd-r10:cand-sweep-skip --image mvd-r10:cand-sweep-skip2 --rounds 7 --output build/r10/ab/skip16-vs-skip2-clustered7",
+      "content": "失败实验，未采用。skip2 在 5 轮 clustered 中无过滤 0.4539 ms，看似优于 target 的 0.5803；但 7 轮直接对照中 skip2 为 0.4314，skip16 为 0.4240，方向反转且差异小于同镜像噪声。未形成稳定收益，未做官方/自测，按门槛拒绝。",
+      "stdout": "{\"image\": \"mvd-r10:target-exact\", \"medians\": {\"write_ms\": 226.6034, \"filtered_query_ms\": 189.217, \"unfiltered_query_ms\": 311.049, \"filtered_query_median_ms\": 0.3535, \"unfiltered_query_median_ms\": 0.5803, \"index_prepare_ms\": 35.06, \"write_cpu_ms\": 50.0, \"query_cpu_ms\": 220.0, \"write_memory_peak_bytes\": 8384512}}\n{\"image\": \"mvd-r10:cand-sweep-skip2\", \"medians\": {\"write_ms\": 238.9205, \"filtered_query_ms\": 191.113, \"unfiltered_query_ms\": 241.525, \"filtered_query_median_ms\": 0.3527, \"unfiltered_query_median_ms\": 0.4539, \"index_prepare_ms\": -22.925, \"write_cpu_ms\": 50.0, \"query_cpu_ms\": 170.0, \"write_memory_peak_bytes\": 8757248}}\n{\"image\": \"mvd-r10:cand-sweep-skip\", \"medians\": {\"write_ms\": 227.368, \"filtered_query_ms\": 180.902, \"unfiltered_query_ms\": 222.182, \"filtered_query_median_ms\": 0.3432, \"unfiltered_query_median_ms\": 0.424, \"index_prepare_ms\": 11.001, \"write_cpu_ms\": 50.0, \"query_cpu_ms\": 150.0, \"write_memory_peak_bytes\": 8318976}}\n{\"image\": \"mvd-r10:cand-sweep-skip2\", \"medians\": {\"write_ms\": 239.8207, \"filtered_query_ms\": 180.547, \"unfiltered_query_ms\": 227.018, \"filtered_query_median_ms\": 0.3453, \"unfiltered_query_median_ms\": 0.4314, \"index_prepare_ms\": 6.921, \"write_cpu_ms\": 60.0, \"query_cpu_ms\": 150.0, \"write_memory_peak_bytes\": 9736192}}",
+      "exit_code": 0,
+      "note": "未采用，不进入目标树。绑定 c_sweep_skip2；仅本机 A/B，不作为平台分或性能承诺。"
+    },
+    {
+      "id": "r068",
+      "author_id": "p_codex_tool",
+      "executor": "p_codex_tool",
+      "role": "tool",
+      "status": "executed_pass",
+      "source_version_id": "c_sweep_skip8",
+      "time": "2026-11-12T11:55:21+08:00",
+      "command": "python3 build/r10/bench_jsonl.py --rows 10000 --queries 1000 --dimensions 128 --k 10 --batch 100 --selectivity 0.125 --seed 20261109 --clustered --alternate-order --image mvd-r10:target-exact --image mvd-r10:cand-sweep-skip --image mvd-r10:cand-sweep-skip8 --rounds 3 --output build/r10/ab/sweep-prefix-clustered3",
+      "content": "失败实验，未采用。skip8 在 3 轮 clustered 中过滤中位数 0.3839 ms，慢于 target 的 0.3673；无过滤虽为 0.4667，但只有 3 轮，未达到预声明的 10 轮门槛。按门槛拒绝。",
+      "stdout": "{\"image\": \"mvd-r10:target-exact\", \"medians\": {\"write_ms\": 231.1008, \"filtered_query_ms\": 191.303, \"unfiltered_query_ms\": 297.988, \"filtered_query_median_ms\": 0.3673, \"unfiltered_query_median_ms\": 0.5745, \"index_prepare_ms\": 14.458, \"write_cpu_ms\": 60.0, \"query_cpu_ms\": 200.0, \"write_memory_peak_bytes\": 9629696}}\n{\"image\": \"mvd-r10:cand-sweep-skip8\", \"medians\": {\"write_ms\": 208.1956, \"filtered_query_ms\": 200.106, \"unfiltered_query_ms\": 243.735, \"filtered_query_median_ms\": 0.3839, \"unfiltered_query_median_ms\": 0.4667, \"index_prepare_ms\": -4.838, \"write_cpu_ms\": 50.0, \"query_cpu_ms\": 170.0, \"write_memory_peak_bytes\": 9723904}}",
+      "exit_code": 0,
+      "note": "未采用，不进入目标树。绑定 c_sweep_skip8；3 轮只是早期筛选，不能当作稳定性能证据。"
     }
   ],
   "units": [
@@ -1215,7 +1381,7 @@
           "quote": "**最后只有&#xA0;**`id=1`**。** 多行 INSERT 以整条语句为单位原子生效，失败的 `(2),(1)` 整条不会写入，此前成功的 `id=1` 仍在事务中，COMMIT 后保留。\n\n**最能看出部分写入的是&#xA0;**`id=2`**。** 它是失败语句里先处理的那一行；如果实现逐行边插入边写入，中途撞主键后没有回滚，`id=2` 就会残留，而 `id=1` 本来就应该存在，看不出问题。"
         },
         "current_version_revalidation": {
-          "pointer": "/records/31/content",
+          "pointer": "/records/32/content",
           "quote": "两种失败多行INSERT均保留此前成功行"
         }
       },
@@ -1245,7 +1411,7 @@
           "quote": "Codex 核对源码，src/storage.cpp 的 load_index 在 begin_offset 活跃时返回 nullptr，src/sql.cpp 的 SELECT 随后走合并已提交记录与事务修改的扫描。观察结果验证事务可见性及回滚，不能据此声称事务内刷新了向量索引。"
         },
         "current_version_revalidation": {
-          "pointer": "/records/31/content",
+          "pointer": "/records/32/content",
           "quote": "过滤TopK在事务前/内/回滚后依次为id2/id1/id2"
         }
       },
@@ -1344,7 +1510,7 @@
           "quote": "**能存入的那个**：`中😀`，包含 2 个码点、7 个 UTF-8 字节和 3 个 UTF-16 单元。\n\n**应当超限的那个**：`😀😀😀`，包含 3 个码点、12 个字节和 6 个单元。"
         },
         "current_version_revalidation": {
-          "pointer": "/records/31/content",
+          "pointer": "/records/32/content",
           "quote": "Unicode按码点计数且重启后预组合值保留"
         }
       },
@@ -1381,7 +1547,7 @@
           "quote": "假如返回 id=2，还需区分字面量路径和并列比较器错误，单个错误结果不能唯一归因。"
         },
         "current_version_revalidation": {
-          "pointer": "/records/31/content",
+          "pointer": "/records/32/content",
           "quote": "float32溢出拒绝、失败主键未生效；舍入相等的向量按主键返回，重启一致"
         }
       },
@@ -1394,8 +1560,11 @@
     "实验绑定到记录所列本地版本，包含历史缺陷对照。合成数据用作明确标注的实验输入，工具输出是实际运行结果。",
     "本地耗时和召回对照不代表平台测量。恢复实验仅覆盖进程强杀，未模拟断电。",
     "已归档未用于上述实例的历史材料与重复日志。人类原话保留原样，工具和 Agent 贡献分别标明。",
-    "31条历史记录的内容、角色、时间和版本字段按交接文件保留；未将 c11 历史输出重新声称为新候选测试。",
-    "本次独立复验覆盖5类功能及正常关闭重启，没有重跑历史同步成本矩阵或ANN性能实验。",
-    "上次平台错误同时提到0–100范围或材料摘要缺失，具体原因尚未明确。material.summary是说明文本，文件SHA-256由文件外清单提供；二者不可混淆。"
+    "32条历史记录的内容、角色、时间和版本字段按交接文件保留；未将 c11 历史输出重新声称为新候选测试。",
+    "c_review_20261111 的 source_file_sha256 是历史候选文件的 LF 规范化值；其与 81e1ef 目标树不同是版本差异，不是自动的缺陷。r064 仅对该历史候选有效；r065 是本轮目标快照复验，二者不混读。",
+    "本轮独立复验覆盖5类功能及正常关闭重启，没有重跑历史同步成本矩阵或 ANN 性能实验。",
+    "上次平台错误同时提到0–100范围或材料摘要缺失，具体原因尚未明确。本地前端静态资源未包含该校验逻辑，无法据此定位平台根因；material.summary 是说明文本，文件 SHA-256 由文件外清单提供，二者不可混淆。",
+    "DSH先前的未认证远端访问失败已保留为历史；Codex随后通过已认证GitHub API完成81e1ef的提交/树及9个构建输入核验。该核验不等于平台正式验收通过。",
+    "r066–r068 是明确标注未采用的性能失败实验，绑定各自候选镜像/二进制/源码/命令/结果；它们不是学生贡献，也不进入最终目标树。"
   ]
 }
