@@ -260,7 +260,9 @@ private:
         };
 
 #if MVD_X86
-        if (!packed_.empty() && packed_exact(qf, qd, limit, capacity, !filtered, each_eligible, buffer, best)) return;
+        if (!packed_.empty()
+            && packed_exact(qf, qd, limit, capacity, !filtered, each_eligible, positions, buffer, best))
+            return;
         if (have_avx2()) {
             if (!filtered) sweep(qf, capacity, buffer, cutoff);
             else each_eligible([&](std::size_t row) {
@@ -399,9 +401,63 @@ private:
         }
     }
 
+    // Filtered counterpart of sweep_packed_128: the eligible rows arrive as
+    // scattered positions, so each of the four lanes loads its own row, but the
+    // four dot products are still reduced together in one hadd tree. Only the
+    // integer accumulation order inside a lane changes, and integer addition is
+    // exact, so every lane reports the same value as the single row path.
+    __attribute__((target("avx2,avxvnni")))
+    void sweep_packed_rows_128(const std::uint32_t* positions, std::size_t count,
+                               const std::int8_t* q, int adjusted_norm, std::size_t capacity,
+                               std::vector<Prefilter>& buffer, PrefilterCutoff& cutoff) const {
+        const auto q0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q));
+        const auto q1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 32));
+        const auto q2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 64));
+        const auto q3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 96));
+        const auto query_norm = _mm_set1_epi32(adjusted_norm);
+        std::size_t i = 0;
+        for (; i + 4 <= count; i += 4) {
+            const auto r0 = positions[i];
+            const auto r1 = positions[i + 1];
+            const auto r2 = positions[i + 2];
+            const auto r3 = positions[i + 3];
+            const auto a = dot_lanes_128(packed_.data() + static_cast<std::size_t>(r0) * 128, q0, q1, q2, q3);
+            const auto b = dot_lanes_128(packed_.data() + static_cast<std::size_t>(r1) * 128, q0, q1, q2, q3);
+            const auto c = dot_lanes_128(packed_.data() + static_cast<std::size_t>(r2) * 128, q0, q1, q2, q3);
+            const auto d = dot_lanes_128(packed_.data() + static_cast<std::size_t>(r3) * 128, q0, q1, q2, q3);
+            const auto halves = _mm256_hadd_epi32(_mm256_hadd_epi32(a, b), _mm256_hadd_epi32(c, d));
+            const auto dots = _mm_add_epi32(_mm256_castsi256_si128(halves),
+                                            _mm256_extracti128_si256(halves, 1));
+            const auto norms = _mm_setr_epi32(packed_norm_[r0], packed_norm_[r1],
+                                              packed_norm_[r2], packed_norm_[r3]);
+            const auto squared = _mm_cvtepi32_ps(
+                _mm_sub_epi32(_mm_add_epi32(norms, query_norm), _mm_slli_epi32(dots, 1)));
+            unsigned matches = static_cast<unsigned>(
+                _mm_movemask_ps(_mm_cmple_ps(squared, _mm_set1_ps(cutoff.squared))));
+            if (matches == 0) continue;
+            std::array<float, 4> distances;
+            _mm_storeu_ps(distances.data(), squared);
+            while (matches) {
+                const unsigned lane = static_cast<unsigned>(__builtin_ctz(matches));
+                const auto hit = positions[i + lane];
+                push({distances[lane], ids_[hit], hit}, capacity, buffer, cutoff);
+                matches &= matches - 1;
+            }
+        }
+        for (; i < count; ++i) {
+            const auto hit = positions[i];
+            const int dot = reduce_int(
+                dot_lanes_128(packed_.data() + static_cast<std::size_t>(hit) * 128, q0, q1, q2, q3));
+            const float squared = static_cast<float>(packed_norm_[hit] + adjusted_norm - 2 * dot);
+            if (squared <= cutoff.squared)
+                push({squared, ids_[hit], hit}, capacity, buffer, cutoff);
+        }
+    }
+
     template<class EachEligible>
     bool packed_exact(const float* qf, const double* qd, std::size_t limit,
                       std::size_t capacity, bool all_rows, const EachEligible& each_eligible,
+                      const std::vector<std::uint32_t>* positions,
                       std::vector<Prefilter>& buffer, std::priority_queue<Candidate>& best) const {
         std::array<std::int8_t, 1024> query;
         int norm = 0, sum = 0;
@@ -421,6 +477,9 @@ private:
         PrefilterCutoff cutoff;
         if (all_rows && dimensions_ == 128 && have_vnni()) {
             sweep_packed_128(query.data(), norm + 2 * bias, capacity, buffer, cutoff);
+        } else if (positions && dimensions_ == 128 && have_vnni() && !positions->empty()) {
+            sweep_packed_rows_128(positions->data(), positions->size(), query.data(),
+                                  norm + 2 * bias, capacity, buffer, cutoff);
         } else {
             each_eligible([&](std::size_t row) {
                 const int squared = packed_norm_[row] + norm - 2 *

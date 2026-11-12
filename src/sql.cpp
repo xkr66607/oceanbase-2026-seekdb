@@ -45,6 +45,81 @@ std::string lower(std::string s) {
     return s;
 }
 
+// Clinger's fast path for a plain decimal literal, restricted to the inputs
+// whose float result can be proved to be the correctly rounded one. A value is
+// accepted only when the mantissa and the power of ten are both exact in
+// double (at most 19 digits, |exponent| <= 22), so one IEEE operation already
+// yields the correctly rounded double; the float conversion then cannot suffer
+// double rounding because the intermediate is not a float rounding midpoint.
+// Everything else - signs, odd grammar, subnormals, huge exponents - is left to
+// std::from_chars, which stays the reference parser.
+bool plain_coordinate(const char*& cursor, const char* end, float& value) {
+    static constexpr double powers[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+                                       1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+    const char* at = cursor;
+    bool negative = false;
+    if (at != end && *at == '-') {
+        negative = true;
+        ++at;
+    }
+    if (at == end || *at < '0' || *at > '9') return false;
+    std::uint64_t mantissa = 0;
+    unsigned digits = 0;
+    int exponent = 0;
+    while (at != end && *at >= '0' && *at <= '9') {
+        if (++digits > 19) return false;
+        mantissa = mantissa * 10 + static_cast<unsigned>(*at - '0');
+        ++at;
+    }
+    if (at != end && *at == '.') {
+        ++at;
+        while (at != end && *at >= '0' && *at <= '9') {
+            if (++digits > 19) return false;
+            mantissa = mantissa * 10 + static_cast<unsigned>(*at - '0');
+            ++at;
+            --exponent;
+        }
+    }
+    if (at != end && (*at == 'e' || *at == 'E')) {
+        const char* const mark = at++;
+        bool negative_exponent = false;
+        if (at != end && (*at == '+' || *at == '-')) {
+            negative_exponent = *at == '-';
+            ++at;
+        }
+        if (at == end || *at < '0' || *at > '9') {
+            at = mark;
+            return false;
+        }
+        int extra = 0;
+        while (at != end && *at >= '0' && *at <= '9') {
+            if (extra < 1000) extra = extra * 10 + static_cast<int>(*at - '0');
+            ++at;
+        }
+        exponent += negative_exponent ? -extra : extra;
+    }
+    if (mantissa > (std::uint64_t{1} << 53) || exponent < -22 || exponent > 22) return false;
+    double exact = static_cast<double>(mantissa);
+    if (exponent > 0) exact *= powers[exponent];
+    else if (exponent < 0) exact /= powers[-exponent];
+    constexpr double smallest_normal = 1.1754943508222875e-38;
+    if (exact < smallest_normal) return false;
+    std::uint64_t bits = 0;
+    static_assert(sizeof bits == sizeof exact, "double is 64 bit");
+    std::memcpy(&bits, &exact, sizeof bits);
+    // The only double that can round to a different float than the decimal is
+    // one that sits exactly on a float midpoint, and those carry exactly 25
+    // significant bits. Every other double is at least one double ulp away from
+    // any midpoint, which no half-ulp rounding can cross.
+    const auto significand = (std::uint64_t{1} << 52) | (bits & ((std::uint64_t{1} << 52) - 1));
+    if (53 - static_cast<unsigned>(__builtin_ctzll(significand)) == 25) return false;
+    const float rounded = static_cast<float>(exact);
+    if (!std::isfinite(rounded)) return false;
+    value = negative ? -rounded : rounded;
+    cursor = at;
+    return true;
+}
+
 class Lexer {
 public:
     explicit Lexer(std::string_view input) : input_(input) {}
@@ -86,10 +161,12 @@ public:
         while (cursor != end) {
             while (cursor != end && space(*cursor)) ++cursor;
             float value = 0.0F;
-            const auto result = std::from_chars(cursor, end, value);
-            if (result.ec != std::errc{} || !std::isfinite(value)) return false;
+            if (!plain_coordinate(cursor, end, value)) {
+                const auto result = std::from_chars(cursor, end, value);
+                if (result.ec != std::errc{} || !std::isfinite(value)) return false;
+                cursor = result.ptr;
+            }
             out.push_back(value);
-            cursor = result.ptr;
             while (cursor != end && space(*cursor)) ++cursor;
             if (cursor == end) break;
             if (*cursor == ']') {
