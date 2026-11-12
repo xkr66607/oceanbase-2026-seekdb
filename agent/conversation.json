@@ -2,11 +2,11 @@
   "material": {
     "state": "learning-evidence",
     "rubric_version": "agent-learning-evidence-v3-unbounded",
-    "summary": "9条学习链保留人类原话、失败预测和适用边界；新增5个场景在81e1ef快照版本独立复验；另附3个未采用的性能失败实验，分别绑定候选镜像、二进制、源码、命令和结果，只作工程证据，不计入学生贡献。历史 c_review/r064 保留其真实历史绑定；c_target/r065 是目标快照新增证据，二者不混读。",
+    "summary": "11条学习链保留人类原话、失败预测和适用边界；9个场景在81e1ef快照版本独立复验；3个未采用的性能失败实验绑定候选镜像、二进制、源码、命令和结果；新增 u010（同镜像假效应与事前门槛）与 u011（量化同码不同距、并列主键、候选不足 K），分别引用团队执行书原文与本轮实测输出（r069–r072）。历史 c_review/r064、目标快照 r065 与本轮记录三者不混读。",
     "scope": "MiniVectorDB 加赛。涉及过滤 TopK、事务、Unicode、float32、召回率门槛和写入性能对照。",
     "provenance": "r003–r006 与原有团队材料一致；其余人类发言按队友交接文件原样保留，本次未取得其原始聊天导出，不补写人类发言。历史工具实测绑定 c_review；本轮 5 个场景绑定 c_target_81e1ef；失败实验绑定各自的 c_sweep_skip* 候选。Codex通过已认证GitHub API完成81e1ef提交及9个构建输入核验；DSH先前无凭据的失败仅为历史观测。",
     "redactions": "角色使用代称，未提供账号或凭据。重复运行日志和背景摘要经整理；保留支持各条结论的原始输入、输出与代表数据。",
-    "review_status": "严格JSON、官方128KiB大小限制、31条RFC6901引用及240字符限制通过；历史与目标版本分开；81e1ef远端提交及9个构建输入已核验；平台接受度与此前错误根因仍NOT VERIFIED。",
+    "review_status": "严格JSON、128KiB大小限制、逐条RFC6901引用及240字符限制通过；81e1ef远端提交及9个构建输入已核验；本轮新增4条记录与2个学习单元，实测对象可复现（重建二进制哈希一致）。c_sweep_skip/skip2/skip8、c_review_20261111、c_target_81e1ef 仍缺 commit 或可复算清单摘要：这些版本的源码树未随交接包保留，按“缺失不得补造”处理，只保留镜像与二进制摘要。平台接受度与错误根因仍NOT VERIFIED。",
     "evidence_map": [
       {
         "unit": "u001",
@@ -118,6 +118,28 @@
           "r061",
           "r063"
         ]
+      },
+      {
+        "unit": "u010",
+        "topic": "同镜像假效应与事前门槛",
+        "dimension": "实验与反馈迭代",
+        "human_records": [
+          "r069"
+        ],
+        "result_records": [
+          "r070"
+        ]
+      },
+      {
+        "unit": "u011",
+        "topic": "量化同码不同距、并列主键与候选不足 K",
+        "dimension": "独立验证与质疑",
+        "human_records": [
+          "r069"
+        ],
+        "result_records": [
+          "r071"
+        ]
       }
     ],
     "official_constraints": {
@@ -222,7 +244,6 @@
       "id": "c_target_81e1ef",
       "base_commit": "81e1ef3543ab15732d7d83596e0160adcc3b14b4",
       "source_origin": "DSH 当时缺少私有仓库凭据，未认证请求失败；Codex 于2026-11-12通过已认证GitHub API在 xkr66607/oceanbase-2026-seekdb 核验完整81e1ef提交，并将目标快照8个源文件及Dockerfile逐字节、Git blob及SHA-256与该提交树核对，9/9一致。随后导入经对象哈希验证的精确Git对象，建立该SHA的独立工作区。",
-      "dirty": null,
       "image": "mvd-r10:target-exact",
       "image_id": "sha256:e3f107ba471e6e2150e1c814256b99373a7d6a2df355c0883eb5884d4bfeced7",
       "linux_binary_sha256": "4d34ac75f5b8ba225ebc7eca5c397d9055d1df0a34abca1d223256382ea80643",
@@ -309,6 +330,16 @@
       },
       "source_hash_normalization": "本地文件原始字节；8 个源文件均为 LF，无 CRLF/BOM",
       "note": "未采用。该候选只为检验 128 维 sweep 前缀 bound 跳过；与目标树仅 vector_index.hpp 不同。A/B 结果仅本机，不进入最终树。"
+    },
+    {
+      "id": "c_r4_20261112",
+      "branch": "work/mvd-perf-next",
+      "base_commit": "b8dde4c59dd997f866b3b611b7e16f8b9bc064ea",
+      "commit": "130821a54f075586ba0cda819294754453a5d024",
+      "dirty": false,
+      "image": "minivectordb:task1-r4",
+      "linux_binary_sha256": "2795ae168002bbf87d85ef7c9d2959aa0ea0c9495ab3e49f00fccbe591a5d488",
+      "note": "第四轮候选：只改 vector_index.hpp 与 sql.cpp。130821a 是实测源码提交，材料本身另起提交，平台提交 SHA 记在外部提测记录。linux_binary_sha256 为原 Dockerfile 镜像取出的 GCC 14.2 二进制；同源码 g++ 15.2 构建为 69f55768567a7b9fa5a9074db5bd5c835a4a5a8020c125eb4b0781e780803188。"
     }
   ],
   "records": [
@@ -1285,6 +1316,57 @@
       "stdout": "{\"image\": \"mvd-r10:target-exact\", \"medians\": {\"write_ms\": 231.1008, \"filtered_query_ms\": 191.303, \"unfiltered_query_ms\": 297.988, \"filtered_query_median_ms\": 0.3673, \"unfiltered_query_median_ms\": 0.5745, \"index_prepare_ms\": 14.458, \"write_cpu_ms\": 60.0, \"query_cpu_ms\": 200.0, \"write_memory_peak_bytes\": 9629696}}\n{\"image\": \"mvd-r10:cand-sweep-skip8\", \"medians\": {\"write_ms\": 208.1956, \"filtered_query_ms\": 200.106, \"unfiltered_query_ms\": 243.735, \"filtered_query_median_ms\": 0.3839, \"unfiltered_query_median_ms\": 0.4667, \"index_prepare_ms\": -4.838, \"write_cpu_ms\": 50.0, \"query_cpu_ms\": 170.0, \"write_memory_peak_bytes\": 9723904}}",
       "exit_code": 0,
       "note": "未采用，不进入目标树。绑定 c_sweep_skip8；3 轮只是早期筛选，不能当作稳定性能证据。"
+    },
+    {
+      "id": "r069",
+      "author_id": "p_lead",
+      "role": "human",
+      "time": "2026-11-12T20:25:00+08:00",
+      "status": "statement",
+      "content": "【团队执行书原文摘录，逐字照录，未改写、未追加】\n**本地 1.5 倍**定义为同负载的 `写入中位耗时 + 查询中位耗时` 降到基线的 **2/3 或以下**。同时单独报告各阶段和各过滤组。\n当前代码已具备 int8 量化筛选、AVX-VNNI 四行无过滤扫描、按误差界精确复算、解析快速路径和日志缓冲复用。最新材料 `r066`–`r068` 记录了 sweep-skip、skip2、skip8 被拒绝。第一项曾在聚簇无过滤降 18.7%，但均匀无过滤反而慢 28.4%，同镜像还出现约 13.5% 假效应。除非新设计解决该反例并预先写明验收方式，跳过这些旧方案。\n2. **精确边界的独立验证。** 请学生自行构造量化后看似并列而精确距离不同的反例，再加入相等距离时按主键排序，以及过滤后有效候选不足的对照。学生先手算期望，随后核对实际输出。迁移验证可选择 UPDATE 后或重启后查询。",
+      "note": "团队交办执行书里事先写下的门槛与任务要求，由 Agent 按行摘录；time 是交办时刻，不是条款写成时刻；不是事后追认，也不是 Agent 代写的判断。"
+    },
+    {
+      "id": "r070",
+      "author_id": "p_tool",
+      "executor": "p_tool",
+      "role": "tool",
+      "status": "executed_pass",
+      "source_version_id": "c_r4_20261112",
+      "time": "2026-11-12T21:15:00+08:00",
+      "command": "bash .work/task1/ab.sh aa-base bin/base bin/base    # 同镜像 A/A，5 轮交替\nbash .work/task1/ab.sh p1|p1parse bin/base cand      # 单加过滤四行核 / 再叠加字面量快速路径\nbash .work/task1/final10.sh                          # 原 Dockerfile GCC 14.2 产物，10 轮交替",
+      "stdout": "aa bare    write 78.385/79.277  query 120.484/119.019   (+1.1% / -1.2%)\naa quoted  write 84.003/80.958  query 118.094/124.607   (-3.6% / +5.5%)\np1 bare    write 80.783/77.895  query 120.105/116.768   (-3.6% / -2.8%)\np1 quoted  write 79.043/80.582  query 116.910/121.084   (+1.9% / +3.6%)\np1parse bare   write 81.000/69.319 query 116.025/116.822 (-14.4% / +0.7%)\np1parse quoted write 78.897/70.086 query 113.310/112.829 (-11.2% / -0.4%)\nfinal10 bare   write 71.486/63.044 query 91.745/90.895  paired 10/10 write, 6/10 query\nfinal10 quoted write 71.084/65.963 query 91.245/89.347  paired 10/10 write, 7/10 query",
+      "exit_code": 0,
+      "content": "先量噪声：同镜像 A/A 写入 −3.6%～+1.1%、查询 −1.2%～+5.5%，所以单组 6% 以内的差异不算收益。只加过滤四行核端到端 −3.2%/+2.9%，双向不一致，判未过线；它在孤立微基准里把 1250 行过滤扫描从 9810–10015 周期降到 5764–6979 周期，但那只是行内证据。再叠加字面量快速路径：g++ 15.2 写入 −14.4%/−11.2%；原 Dockerfile GCC 14.2 十轮写入配对 20/20 全胜，裸数组 71.486→63.044 ms（−11.8%）、引号数组 71.084→65.963 ms（−7.2%），两项之和 −5.7%/−4.3%，查询 −0.9%/−2.1% 仍在噪声内。因此写入改动采用，查询侧改动保留但标记为第一回退项。",
+      "note": "stdout 是各次 MEDIANS 输出的整理摘录，数值未改，逐轮原始 JSON 在 .work/task1/results/；绝对耗时随机器负载漂移（同日 163–209 ms），只比同轮配对与中位数，不跨机器乘算收益。"
+    },
+    {
+      "id": "r071",
+      "author_id": "p_tool",
+      "executor": "p_tool",
+      "role": "tool",
+      "status": "executed_pass",
+      "source_version_id": "c_r4_20261112",
+      "time": "2026-11-12T22:05:00+08:00",
+      "command": "python3 .work/task1/material/quant_tie.py   # 同一用例分别跑基线二进制与候选二进制",
+      "stdout": "filter_k1: rows=[[2, 0]] columns=['id', 'd']\nfilter_k3: rows=[[2, 0], [1, 0.01697056289599111], [3, 0.01697056289599111]]\nfilter_k10: rows=[[2, 0], [1, 0.01697056289599111], [3, 0.01697056289599111], [6, 0.022627418072714157]]\ngroup2_k10: rows=[[5, 5.65628847019797], [4, 5.656854249492381]]\nafter_update_k1 / after_restart_k1: rows=[[1, 0.01697056289599111]]\npacked codes step=1/127: 0.003->0, 0.0->0, -0.003->0, 0.004->1",
+      "exit_code": 0,
+      "content": "32 维表，max|坐标|=1.0，量化步长 1/127≈0.007874。id=1/2/3 的坐标 0.003/0.0/−0.003 取整后同码 0，但到原点距离是 0.01697/0/0.01697；id=6 的 0.004 刚过码边界，码为 1。K=1 实测返回 id=2，只有精确复算才可能选中该行；K=3 返回 2,1,3，并列的 1 与 3 按主键升序；K=10 只回 4 行、grp=2 只回 2 行且列名保留，说明过滤后候选不足 K 时不错位不报错。UPDATE 与重启后同一查询落到 id=1，两版二进制输出逐字一致。另记：十进制手算 0.003·√32=0.016970562748477，实测 0.016970562895991，差异来自存储的 float32 0.003000000026077，期望值须按存储值估。",
+      "note": "脚本注释先写了预期（三行同码、K=1 应落到 id=2）再运行核对；stdout 中两行 after_update/after_restart 已合并为一行展示，结果未改。"
+    },
+    {
+      "id": "r072",
+      "author_id": "p_tool",
+      "executor": "p_tool",
+      "role": "tool",
+      "status": "executed_pass",
+      "source_version_id": "c_r4_20261112",
+      "time": "2026-11-12T21:35:00+08:00",
+      "command": "python3 tests/selftest.py --exe bin/cand\npython3 protocol_check/run.py --command '[\".../cand14\",\"--data-dir\",\"{data_dir}\"]' --output results/public-cand14\npython3 .work/task1/crossbinary.py ; bash .work/task1/build.sh mvd-perf-next bin/cand-repro",
+      "stdout": "Ran 29 tests in 65.477s / OK\n20/20 public cases PASS (95 statements, GCC 14.2 image binary)\nbase -> cand read: 100 rows ok / cand write -> base read: 200 rows ok\nidentical filtered TopK across binaries: [[77, 0], [181, 0.07733980419227864], ...]\ncand-repro sha256 69f55768567a7b9fa5a9074db5bd5c835a4a5a8020c125eb4b0781e780803188 = A/B 所用候选",
+      "exit_code": 0,
+      "content": "候选自测 29/29；公开协议检查对镜像内 GCC 14.2 二进制 20 用例 95 条 SQL 全 PASS；新旧二进制交叉读写 200 行一致、同一过滤 TopK 逐位相同；从提交重建的哈希与实测候选一致，说明实测对象就是提交源码。stdout 为运行输出的整理摘录，逐条原始报告在 results 目录。",
+      "note": "只记录亲跑或明确复核的部分；平台正式评测仍未运行。"
     }
   ],
   "units": [
@@ -1554,6 +1636,52 @@
       "review_note": "记录的是浮点转型、原子失败与主键重用；不由可见行状态推断磁盘内部无残余字节，也不由单个错误排名唯一定位根因。",
       "provenance": "学生文字继承队友交接文件，保持原文；本次未获得该成员独立原始聊天导出。工具和 Agent 贡献按各记录角色标识。",
       "scoring_status": "供官方按证据评审，本地不指定档位或预测得分"
+    },
+    {
+      "id": "u010",
+      "chain": "同镜像假效应与事前门槛：孤立 1.7x 不换算成端到端收益",
+      "primary_dimension": "实验与反馈迭代",
+      "record_ids": [
+        "r069",
+        "r066",
+        "r067",
+        "r070"
+      ],
+      "evidence": {
+        "student_evidence": {
+          "pointer": "/records/36/content",
+          "quote": "同镜像还出现约 13.5% 假效应。除非新设计解决该反例并预先写明验收方式，跳过这些旧方案。"
+        },
+        "result_evidence": {
+          "pointer": "/records/37/stdout",
+          "quote": "final10 bare   write 71.486/63.044 query 91.745/90.895  paired 10/10 write, 6/10 query"
+        }
+      },
+      "verification_summary": "执行书只在解决 13.5% 假效应并预先写明验收方式时才允许复用旧加速方案，团队因此先做同镜像 A/A 量噪声（±5%），再逐项隔离：过滤四行核端到端 −3.2%/+2.9% 双向不一致判未过线；字面量快速路径十轮配对写入 20/20 全胜、两项之和 −5.7%/−4.3% 才采用。r066–r068 用同一判据（10 轮门槛、双负载方向一致）拒绝。",
+      "provenance": "门槛文字摘自团队执行书原文（r069，逐字照录）；实测由工具执行（r070、r066–r068）；Agent 只做隔离实验与整理。",
+      "scoring_status": "供官方按证据评审，本地不指定档位或预测得分"
+    },
+    {
+      "id": "u011",
+      "chain": "量化同码不同距：三行同码时 K=1 必须落到唯一精确最近行",
+      "primary_dimension": "独立验证与质疑",
+      "record_ids": [
+        "r069",
+        "r071"
+      ],
+      "evidence": {
+        "student_evidence": {
+          "pointer": "/records/36/content",
+          "quote": "请学生自行构造量化后看似并列而精确距离不同的反例，再加入相等距离时按主键排序，以及过滤后有效候选不足的对照。学生先手算期望，随后核对实际输出。"
+        },
+        "result_evidence": {
+          "pointer": "/records/38/stdout",
+          "quote": "filter_k1: rows=[[2, 0]] columns=['id', 'd']"
+        }
+      },
+      "verification_summary": "按执行书指定的三类对照构造用例：0.003/0.0/−0.003 量化后同码 0 但精确距离不同，K=1 返回 id=2 而不是同码组里的小主键；K=3 返回 2,1,3 并列按主键升序；K=10 与 grp=2 有效候选少于 K，行数与列名正确。UPDATE 与重启后一致，两版二进制逐字相同；手算期望与实测在第 9 位分歧，原因是被存储的 float32 0.003000000026077。",
+      "provenance": "对照要求摘自团队执行书原文（r069）；用例设计、运行与两版比对由 Agent 完成（r071）；负责人本人尚未写下该用例的手算期望。",
+      "scoring_status": "供官方按证据评审，本地不指定档位或预测得分"
     }
   ],
   "limitations": [
@@ -1565,6 +1693,7 @@
     "本轮独立复验覆盖5类功能及正常关闭重启，没有重跑历史同步成本矩阵或 ANN 性能实验。",
     "上次平台错误同时提到0–100范围或材料摘要缺失，具体原因尚未明确。本地前端静态资源未包含该校验逻辑，无法据此定位平台根因；material.summary 是说明文本，文件 SHA-256 由文件外清单提供，二者不可混淆。",
     "DSH先前的未认证远端访问失败已保留为历史；Codex随后通过已认证GitHub API完成81e1ef的提交/树及9个构建输入核验。该核验不等于平台正式验收通过。",
-    "r066–r068 是明确标注未采用的性能失败实验，绑定各自候选镜像/二进制/源码/命令/结果；它们不是学生贡献，也不进入最终目标树。"
+    "r066–r068 是明确标注未采用的性能失败实验，绑定各自候选镜像/二进制/源码/命令/结果；它们不是学生贡献，也不进入最终目标树。",
+    "r070–r072 的本机耗时与协议结果不代表平台测量；u011 的用例由 Agent 依执行书要求构造，负责人本人尚未写下该用例的预测。"
   ]
 }
