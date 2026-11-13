@@ -510,7 +510,7 @@ struct Database::Impl {
         auto index = std::make_unique<VectorIndex>(static_cast<std::size_t>(col - s.columns.begin()), s.primary);
         bool fits = true;
         const auto budget = index_budget - index_bytes;
-        scan(s, [&](Row&& row) {
+        scan_snapshot(s, [&](Row&& row) {
             fits = index->add(std::move(row), budget);
             return fits;
         });
@@ -661,6 +661,39 @@ struct Database::Impl {
                 loc = b++->second;
             }
             if (loc && !visit(decode_row(s, journal.read(loc->offset, loc->size)))) break;
+        }
+    }
+
+    // Whole-table read for callers that consume every live row and do not care
+    // about the order they arrive in: the index snapshot is the only such caller,
+    // and it is refused while a transaction is open, so the overlay is empty here.
+    //
+    // A row costs one pread in scan(), and the journal is append-only, so the row
+    // locations of an insert-ordered table are already ascending. When that holds,
+    // walking the map in primary-key order reads the journal as a forward stream
+    // and the same sequential window recovery uses collapses the reads into one
+    // per 256 KiB block. On a container mount that is thousands of small reads
+    // turning into a few dozen, which is where most of the query phase's
+    // preparation I/O was going. Any other layout keeps the original path, so
+    // unordered primary keys lose nothing.
+    void scan_snapshot(const Schema& s, const Visitor& visit) {
+        const auto t = tables.find(s.name);
+        if (t == tables.end() || transaction.rows.count(s.name) != 0) {
+            scan(s, visit);
+            return;
+        }
+        const auto& rows = t->second.rows;
+        std::uint64_t previous = 0;
+        for (const auto& entry : rows) {
+            if (entry.second.offset < previous) {
+                scan(s, visit);
+                return;
+            }
+            previous = entry.second.offset;
+        }
+        for (const auto& entry : rows) {
+            const auto& loc = entry.second;
+            if (!visit(decode_row(s, journal.window(loc.offset, loc.size)))) break;
         }
     }
 };
