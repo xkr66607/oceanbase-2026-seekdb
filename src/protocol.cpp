@@ -310,6 +310,16 @@ constexpr std::size_t emit_threshold = 64 * 1024;
 
 JsonSink::JsonSink(std::ostream& output, std::string id) : output_(output), id_(std::move(id)) {}
 
+void JsonSink::reset(std::string id) {
+    id_ = std::move(id);
+    out_.clear();
+    started_ = false;
+    finished_ = false;
+    abandoned_ = false;
+    in_rows_ = false;
+    first_row_ = true;
+}
+
 void JsonSink::emit(bool flush_terminator) {
     if (flush_terminator) out_.push_back('\n');
     output_.write(out_.data(), static_cast<std::streamsize>(out_.size()));
@@ -407,7 +417,9 @@ void JsonSink::finish() {
 
 namespace {
 
-constexpr std::size_t line_buffer = 1024 * 1024;
+// Small enough that a query-heavy run does not pay for it in peak memory, and
+// grown on demand for the much longer bulk-INSERT lines.
+constexpr std::size_t line_buffer = 64 * 1024;
 
 } // namespace
 
@@ -561,6 +573,9 @@ bool reject_statement(JsonSink& sink, std::ostream& diagnostics, const std::stri
 int run_json_protocol(Database& database, std::istream& input, std::ostream& output,
                       std::ostream& diagnostics) {
     LineReader reader(input);
+    // One sink for the whole session: it keeps its assembled-response buffer, so
+    // only the first response allocates.
+    JsonSink sink(output, {});
     std::string_view line;
     while (reader.next(line)) {
         if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
@@ -568,18 +583,18 @@ int run_json_protocol(Database& database, std::istream& input, std::ostream& out
         JsonRequest request;
         std::string message;
         if (!parse_json_request(line, request, message)) {
-            JsonSink rejected(output, "null");
-            rejected.error("PROTOCOL", message);
+            sink.reset("null");
+            sink.error("PROTOCOL", message);
             continue;
         }
         if (!request.has_id) {
-            JsonSink rejected(output, "null");
-            rejected.error("PROTOCOL", "missing request id");
+            sink.reset("null");
+            sink.error("PROTOCOL", "missing request id");
             continue;
         }
         if (!request.has_op) {
-            JsonSink rejected(output, request.id);
-            rejected.error("PROTOCOL", "missing request op");
+            sink.reset(request.id);
+            sink.error("PROTOCOL", "missing request op");
             continue;
         }
         if (request.op == "shutdown") {
@@ -587,30 +602,30 @@ int run_json_protocol(Database& database, std::istream& input, std::ostream& out
                 database.close();
             } catch (const std::exception& error) {
                 diagnostics << "minivectordb: shutdown failed: " << error.what() << '\n';
-                JsonSink failed(output, request.id);
-                failed.error("IO", error.what());
+                sink.reset(request.id);
+                sink.error("IO", error.what());
                 return 1;
             }
-            JsonSink closed(output, request.id);
-            closed.done();
+            sink.reset(request.id);
+            sink.done();
             return 0;
         }
         if (request.op != "execute") {
-            JsonSink rejected(output, request.id);
-            rejected.error("UNSUPPORTED_OP", "unsupported op: " + std::string(request.op));
+            sink.reset(request.id);
+            sink.error("UNSUPPORTED_OP", "unsupported op: " + std::string(request.op));
             continue;
         }
         if (!request.has_sql) {
-            JsonSink rejected(output, request.id);
-            rejected.error("PROTOCOL", "missing sql field");
+            sink.reset(request.id);
+            sink.error("PROTOCOL", "missing sql field");
             continue;
         }
         if (request.search_mode != "exact" && request.search_mode != "ann") {
-            JsonSink rejected(output, request.id);
-            rejected.error("INVALID_SEARCH_MODE", "search_mode must be exact or ann");
+            sink.reset(request.id);
+            sink.error("INVALID_SEARCH_MODE", "search_mode must be exact or ann");
             continue;
         }
-        JsonSink sink(output, request.id);
+        sink.reset(request.id);
         try {
             SqlSession session(database, sink, request.search_mode == "ann");
             session.execute(request.sql);

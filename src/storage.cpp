@@ -220,6 +220,31 @@ public:
         return result;
     }
 
+    // Sequential read window used by recovery. A journal frame is a 13-byte
+    // header followed by its payload, so decoding record by record issues two
+    // preads per row: 20000 syscalls and 20000 small allocations for a 10000-row
+    // log. Servicing the whole window from one pread collapses that into a few
+    // dozen, and returning views keeps recovery allocation-free.
+    //
+    // The window is only used by the forward-only recovery scan; random access
+    // through read() is unchanged, so unordered keys are not affected.
+    std::string_view window(std::uint64_t offset, std::size_t size) {
+        if (offset >= window_start_ && offset + size <= window_start_ + window_filled_)
+            return {window_.data() + (offset - window_start_), size};
+        refill(offset, size);
+        // The window starts at an aligned offset, so the requested bytes are not
+        // necessarily at its front.
+        return {window_.data() + (offset - window_start_), size};
+    }
+
+    // Drops the window; called once recovery is done so no page stays pinned.
+    void release_window() {
+        window_.clear();
+        window_.shrink_to_fit();
+        window_start_ = 0;
+        window_filled_ = 0;
+    }
+
     void flush() {
         if (pending_.empty()) return;
         write(end_ - pending_.size(), pending_);
@@ -306,10 +331,40 @@ private:
         fd_ = -1;
     }
 
+    void refill(std::uint64_t offset, std::size_t size) {
+        // One pread per window; align down to a block boundary so consecutive
+        // frames do not each start a new partially used window.
+        constexpr std::uint64_t quantum = 256 * 1024;
+        const std::uint64_t start = offset / quantum * quantum;
+        std::uint64_t want = offset + size - start;
+        if (want < quantum) want = quantum;
+        if (want > end_ - start) want = end_ - start;
+        window_.resize(static_cast<std::size_t>(want));
+        std::size_t done = 0;
+        while (done < want) {
+#ifdef _WIN32
+            if (_lseeki64(fd_, static_cast<__int64>(start + done), SEEK_SET) < 0) io_error("seek journal");
+            const auto n = _read(fd_, window_.data() + done, static_cast<unsigned int>(want - done));
+#else
+            const auto n = ::pread(fd_, window_.data() + done, want - done,
+                                   static_cast<off_t>(start + done));
+#endif
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0) io_error("read journal");
+            if (n == 0) throw std::runtime_error("unexpected end of journal");
+            done += static_cast<std::size_t>(n);
+        }
+        window_start_ = start;
+        window_filled_ = static_cast<std::size_t>(want);
+    }
+
     int fd_ = -1;
     std::uint64_t end_ = 0;
     std::filesystem::path directory_;
     std::string pending_;
+    std::string window_;
+    std::uint64_t window_start_ = 0;
+    std::size_t window_filled_ = 0;
 };
 
 std::string encode_schema(const Schema& s) {
@@ -541,15 +596,17 @@ struct Database::Impl {
         std::uint64_t pos = 0;
         std::uint64_t committed = 0;
         while (journal.end() - pos >= header_size) {
-            const auto header = journal.read(pos, header_size);
+            // Forward-only scan: read through the sequential window so a frame
+            // costs no syscall and no allocation of its own.
+            const auto header = journal.window(pos, header_size);
             if (header.compare(0, 4, magic, 4) != 0) break;
             const auto type = static_cast<Record>(static_cast<unsigned char>(header[4]));
-            Decoder h(std::string_view(header).substr(5));
+            Decoder h(header.substr(5));
             const auto length = h.u32();
             const auto checksum = h.u32();
             const Location loc{pos + header_size, length};
             if (length > max_frame || length > journal.end() - loc.offset) break;
-            const auto payload = journal.read(loc.offset, length);
+            const auto payload = journal.window(loc.offset, length);
             if (crc32(type, payload) != checksum) break;
             pos = loc.offset + length;
 
@@ -583,6 +640,7 @@ struct Database::Impl {
             journal.truncate(committed);
             journal.sync();
         }
+        journal.release_window();
     }
 
     void scan(const Schema& s, const Visitor& visit) {

@@ -134,15 +134,23 @@ private:
     };
 
     // Prefilter survivor: float32 squared distance plus the tie-break key.
+    //
+    // Member order is chosen so the type is exactly 16 bytes: the repeated
+    // nth_element pass copies elements around, and 16-byte copies are a third
+    // cheaper than the 24-byte layout that a trailing int64 forced.
     struct Prefilter {
         float squared;
-        std::int64_t id;
         std::uint32_t row;
+        std::int64_t id;
         bool operator<(const Prefilter& other) const {
             if (squared != other.squared) return squared < other.squared;
             return id < other.id;
         }
+        static Prefilter make(float squared, std::int64_t id, std::uint32_t row) {
+            return Prefilter{squared, row, id};
+        }
     };
+    static_assert(sizeof(Prefilter) == 16, "prefilter survivor must stay 16 bytes");
 
     const Vector& vector_at(std::size_t row) const { return std::get<Vector>(rows_[row][column_]); }
 
@@ -266,15 +274,15 @@ private:
         if (have_avx2()) {
             if (!filtered) sweep(qf, capacity, buffer, cutoff);
             else each_eligible([&](std::size_t row) {
-                push({single_row(qf, scan_coordinates(row), dims), ids_[row],
-                      static_cast<std::uint32_t>(row)}, capacity, buffer, cutoff);
+                push(Prefilter::make(single_row(qf, scan_coordinates(row), dims), ids_[row],
+                      static_cast<std::uint32_t>(row)), capacity, buffer, cutoff);
             });
         } else
 #endif
         {
             each_eligible([&](std::size_t row) {
-                push({scalar_squared(scan_coordinates(row), qf, dims), ids_[row],
-                      static_cast<std::uint32_t>(row)}, capacity, buffer, cutoff);
+                push(Prefilter::make(scalar_squared(scan_coordinates(row), qf, dims), ids_[row],
+                      static_cast<std::uint32_t>(row)), capacity, buffer, cutoff);
             });
         }
         refine(buffer, qd, limit, best);
@@ -389,7 +397,7 @@ private:
                 const unsigned lane = static_cast<unsigned>(__builtin_ctz(matches));
                 const auto hit = row + lane;
                 // push rechecks the cutoff after any earlier lane compacts the buffer.
-                push({distances[lane], ids_[hit], static_cast<std::uint32_t>(hit)}, capacity, buffer, cutoff);
+                push(Prefilter::make(distances[lane], ids_[hit], static_cast<std::uint32_t>(hit)), capacity, buffer, cutoff);
                 matches &= matches - 1;
             }
         }
@@ -397,7 +405,7 @@ private:
             const int dot = reduce_int(dot_lanes_128(packed_.data() + row * 128, q0, q1, q2, q3));
             const float squared = static_cast<float>(packed_norm_[row] + adjusted_norm - 2 * dot);
             if (squared <= cutoff.squared)
-                push({squared, ids_[row], static_cast<std::uint32_t>(row)}, capacity, buffer, cutoff);
+                push(Prefilter::make(squared, ids_[row], static_cast<std::uint32_t>(row)), capacity, buffer, cutoff);
         }
     }
 
@@ -440,7 +448,7 @@ private:
             while (matches) {
                 const unsigned lane = static_cast<unsigned>(__builtin_ctz(matches));
                 const auto hit = positions[i + lane];
-                push({distances[lane], ids_[hit], hit}, capacity, buffer, cutoff);
+                push(Prefilter::make(distances[lane], ids_[hit], hit), capacity, buffer, cutoff);
                 matches &= matches - 1;
             }
         }
@@ -450,7 +458,7 @@ private:
                 dot_lanes_128(packed_.data() + static_cast<std::size_t>(hit) * 128, q0, q1, q2, q3));
             const float squared = static_cast<float>(packed_norm_[hit] + adjusted_norm - 2 * dot);
             if (squared <= cutoff.squared)
-                push({squared, ids_[hit], hit}, capacity, buffer, cutoff);
+                push(Prefilter::make(squared, ids_[hit], hit), capacity, buffer, cutoff);
         }
     }
 
@@ -462,11 +470,15 @@ private:
         std::array<std::int8_t, 1024> query;
         int norm = 0, sum = 0;
         for (std::size_t d = 0; d < dimensions_; ++d) {
-            const double code = std::round(qf[d] / packed_step_);
-            if (std::abs(code) > 127) return false;
+            // Round half away from zero in place of std::round: the argument is
+            // at most a couple of hundred in magnitude, so adding half a unit and
+            // truncating is exact and avoids a libm call per dimension.
+            const double scaled = qf[d] / packed_step_;
+            const int code = static_cast<int>(scaled < 0 ? scaled - 0.5 : scaled + 0.5);
+            if (code > 127 || code < -127) return false;
             query[d] = static_cast<std::int8_t>(code);
-            norm += query[d] * query[d];
-            sum += query[d];
+            norm += code * code;
+            sum += code;
         }
         auto dot = packed_dot;
         if (have_vnni()) {
@@ -484,7 +496,7 @@ private:
             each_eligible([&](std::size_t row) {
                 const int squared = packed_norm_[row] + norm - 2 *
                     dot(packed_.data() + row * dimensions_, query.data(), dimensions_, bias);
-                push({static_cast<float>(squared), ids_[row], static_cast<std::uint32_t>(row)},
+                push(Prefilter::make(static_cast<float>(squared), ids_[row], static_cast<std::uint32_t>(row)),
                      capacity, buffer, cutoff);
             });
         }
@@ -609,19 +621,19 @@ private:
                 const float t3 = p3[d] - qd; s3 += t3 * t3;
             }
             if (s0 <= cutoff.squared)
-                buffer.push_back(Prefilter{s0, ids_[row + 0], static_cast<std::uint32_t>(row + 0)});
+                buffer.push_back(Prefilter::make(s0, ids_[row + 0], static_cast<std::uint32_t>(row + 0)));
             if (s1 <= cutoff.squared)
-                buffer.push_back(Prefilter{s1, ids_[row + 1], static_cast<std::uint32_t>(row + 1)});
+                buffer.push_back(Prefilter::make(s1, ids_[row + 1], static_cast<std::uint32_t>(row + 1)));
             if (s2 <= cutoff.squared)
-                buffer.push_back(Prefilter{s2, ids_[row + 2], static_cast<std::uint32_t>(row + 2)});
+                buffer.push_back(Prefilter::make(s2, ids_[row + 2], static_cast<std::uint32_t>(row + 2)));
             if (s3 <= cutoff.squared)
-                buffer.push_back(Prefilter{s3, ids_[row + 3], static_cast<std::uint32_t>(row + 3)});
+                buffer.push_back(Prefilter::make(s3, ids_[row + 3], static_cast<std::uint32_t>(row + 3)));
             if (buffer.size() >= capacity * 2) compact(buffer, capacity, cutoff);
         }
         for (; row < total; ++row) {
             const float s = single_row(q, scan_coordinates(row), dims);
             if (!(s <= cutoff.squared)) continue;
-            buffer.push_back(Prefilter{s, ids_[row], static_cast<std::uint32_t>(row)});
+            buffer.push_back(Prefilter::make(s, ids_[row], static_cast<std::uint32_t>(row)));
             if (buffer.size() >= capacity * 2) compact(buffer, capacity, cutoff);
         }
     }

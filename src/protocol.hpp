@@ -18,6 +18,10 @@ class JsonSink final : public ResultSink {
 public:
     JsonSink(std::ostream& output, std::string id);
 
+    // Re-arms the sink for another request while keeping the assembled-response
+    // buffer, so a run of requests does not allocate once per response.
+    void reset(std::string id);
+
     void columns(const std::vector<std::string>& names) override;
     void row(const Row& values) override;
     void end(std::uint64_t rows) override;
