@@ -5,6 +5,7 @@
 #include <iosfwd>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mvd {
@@ -29,7 +30,9 @@ public:
 class SqlSession {
 public:
     SqlSession(Database& database, ResultSink& sink, bool approximate);
-    void execute(const std::string& sql);
+    // The parser and the lexer both work on views over this text, so the caller
+    // keeps it alive for the duration of the call.
+    void execute(std::string_view sql);
     void set_approximate(bool approximate) { approximate_ = approximate; }
 
 private:
@@ -40,7 +43,7 @@ private:
 
 std::unique_ptr<ResultSink> make_text_sink(std::ostream& output);
 
-bool sql_has_content(const std::string& sql);
+bool sql_has_content(std::string_view sql);
 std::string escape_field(const std::string& value);
 
 } // namespace mvd

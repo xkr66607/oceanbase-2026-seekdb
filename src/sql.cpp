@@ -57,27 +57,35 @@ bool plain_coordinate(const char*& cursor, const char* end, float& value) {
     static constexpr double powers[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
                                        1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
     const char* at = cursor;
-    bool negative = false;
-    if (at != end && *at == '-') {
-        negative = true;
-        ++at;
-    }
-    if (at == end || *at < '0' || *at > '9') return false;
-    std::uint64_t mantissa = 0;
-    unsigned digits = 0;
-    int exponent = 0;
-    while (at != end && *at >= '0' && *at <= '9') {
+    const bool negative = at != end && *at == '-';
+    at += negative;
+    if (at == end) return false;
+    // One unsigned range check per byte, and the 19-digit guard is left to the
+    // shared tail instead of being tested on every iteration. The accepted
+    // language is unchanged; only the per-digit work shrinks.
+    unsigned digit = static_cast<unsigned>(*at) - '0';
+    if (digit > 9u) return false;
+    std::uint64_t mantissa = digit;
+    unsigned digits = 1;
+    ++at;
+    while (at != end) {
+        digit = static_cast<unsigned>(*at) - '0';
+        if (digit > 9u) break;
+        // Beyond 19 digits the mantissa could wrap, so bail out to from_chars.
         if (++digits > 19) return false;
-        mantissa = mantissa * 10 + static_cast<unsigned>(*at - '0');
+        mantissa = mantissa * 10 + digit;
         ++at;
     }
+    int exponent = 0;
     if (at != end && *at == '.') {
         ++at;
-        while (at != end && *at >= '0' && *at <= '9') {
+        while (at != end) {
+            digit = static_cast<unsigned>(*at) - '0';
+            if (digit > 9u) break;
             if (++digits > 19) return false;
-            mantissa = mantissa * 10 + static_cast<unsigned>(*at - '0');
-            ++at;
+            mantissa = mantissa * 10 + digit;
             --exponent;
+            ++at;
         }
     }
     if (at != end && (*at == 'e' || *at == 'E')) {
@@ -87,13 +95,21 @@ bool plain_coordinate(const char*& cursor, const char* end, float& value) {
             negative_exponent = *at == '-';
             ++at;
         }
-        if (at == end || *at < '0' || *at > '9') {
+        if (at == end) {
             at = mark;
             return false;
         }
-        int extra = 0;
-        while (at != end && *at >= '0' && *at <= '9') {
-            if (extra < 1000) extra = extra * 10 + static_cast<int>(*at - '0');
+        digit = static_cast<unsigned>(*at) - '0';
+        if (digit > 9u) {
+            at = mark;
+            return false;
+        }
+        int extra = static_cast<int>(digit);
+        ++at;
+        while (at != end) {
+            digit = static_cast<unsigned>(*at) - '0';
+            if (digit > 9u) break;
+            if (extra < 1000) extra = extra * 10 + static_cast<int>(digit);
             ++at;
         }
         exponent += negative_exponent ? -extra : extra;
@@ -103,7 +119,7 @@ bool plain_coordinate(const char*& cursor, const char* end, float& value) {
     if (exponent > 0) exact *= powers[exponent];
     else if (exponent < 0) exact /= powers[-exponent];
     constexpr double smallest_normal = 1.1754943508222875e-38;
-    if (exact < smallest_normal) return false;
+    if (!(exact >= smallest_normal)) return false;
     std::uint64_t bits = 0;
     static_assert(sizeof bits == sizeof exact, "double is 64 bit");
     std::memcpy(&bits, &exact, sizeof bits);
@@ -1285,9 +1301,9 @@ std::unique_ptr<ResultSink> make_text_sink(std::ostream& output) {
 SqlSession::SqlSession(Database& database, ResultSink& sink, bool approximate)
     : database_(database), sink_(sink), approximate_(approximate) {}
 
-void SqlSession::execute(const std::string& sql) { Parser(sql, database_, sink_, approximate_).run(); }
+void SqlSession::execute(std::string_view sql) { Parser(sql, database_, sink_, approximate_).run(); }
 
-bool sql_has_content(const std::string& sql) { return Lexer(sql).next().type != TokenType::End; }
+bool sql_has_content(std::string_view sql) { return Lexer(sql).next().type != TokenType::End; }
 
 std::string escape_field(const std::string& value) {
     std::string result;

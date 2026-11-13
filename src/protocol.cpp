@@ -4,9 +4,9 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <istream>
 #include <limits>
 #include <ostream>
-#include <set>
 #include <stdexcept>
 #include <string_view>
 
@@ -49,7 +49,7 @@ void append_utf8(std::string& out, unsigned code) {
 
 // Find the first byte that needs JSON string handling. Loads never cross
 // the supplied end, and the ordinary scanner still validates escaped tails.
-std::size_t plain_string_end(const std::string& text, std::size_t at) {
+std::size_t plain_string_end(std::string_view text, std::size_t at) {
 #if defined(__x86_64__) || defined(_M_X64)
     const auto quote = _mm_set1_epi8('"');
     const auto escape = _mm_set1_epi8('\\');
@@ -73,7 +73,7 @@ std::size_t plain_string_end(const std::string& text, std::size_t at) {
 
 class Scanner {
 public:
-    explicit Scanner(const std::string& text) : text_(text) {}
+    explicit Scanner(std::string_view text) : text_(text) {}
 
     std::size_t position() const { return position_; }
     bool at_end() const { return position_ >= text_.size(); }
@@ -96,7 +96,12 @@ public:
         ++position_;
     }
 
-    std::string string() {
+    // Returns a view of the string's bytes, pointing into the source unless the
+    // string contains an escape, in which case the decoded bytes are appended to
+    // `scratch` and `escaped` is set. The escaped case is rare enough that one
+    // reusable buffer per field is cheaper than a per-string allocation.
+    std::string_view string(std::string& scratch, bool& escaped) {
+        escaped = false;
         expect('"');
         const auto begin = position_;
         position_ = plain_string_end(text_, position_);
@@ -104,23 +109,24 @@ public:
             ++position_;
             return text_.substr(begin, position_ - begin - 1);
         }
-        std::string out(text_, begin, position_ - begin);
+        escaped = true;
+        scratch.assign(text_.data() + begin, position_ - begin);
         for (;;) {
             if (position_ >= text_.size()) throw ParseError("unterminated JSON string");
             const unsigned char c = static_cast<unsigned char>(text_[position_++]);
-            if (c == '"') return out;
+            if (c == '"') return scratch;
             if (c == '\\') {
                 if (position_ >= text_.size()) throw ParseError("unterminated escape");
                 const char escape = text_[position_++];
                 switch (escape) {
-                case '"': out.push_back('"'); break;
-                case '\\': out.push_back('\\'); break;
-                case '/': out.push_back('/'); break;
-                case 'b': out.push_back('\b'); break;
-                case 'f': out.push_back('\f'); break;
-                case 'n': out.push_back('\n'); break;
-                case 'r': out.push_back('\r'); break;
-                case 't': out.push_back('\t'); break;
+                case '"': scratch.push_back('"'); break;
+                case '\\': scratch.push_back('\\'); break;
+                case '/': scratch.push_back('/'); break;
+                case 'b': scratch.push_back('\b'); break;
+                case 'f': scratch.push_back('\f'); break;
+                case 'n': scratch.push_back('\n'); break;
+                case 'r': scratch.push_back('\r'); break;
+                case 't': scratch.push_back('\t'); break;
                 case 'u': {
                     unsigned code = 0;
                     for (unsigned i = 0; i < 4; ++i) {
@@ -142,7 +148,7 @@ public:
                     } else if (code >= 0xdc00 && code <= 0xdfff) {
                         throw ParseError("unexpected low surrogate");
                     }
-                    append_utf8(out, code);
+                    append_utf8(scratch, code);
                     break;
                 }
                 default: throw ParseError("invalid escape character");
@@ -150,17 +156,19 @@ public:
             } else if (c < 0x20) {
                 throw ParseError("control character in JSON string");
             } else {
-                out.push_back(static_cast<char>(c));
+                scratch.push_back(static_cast<char>(c));
             }
         }
     }
 
-    // Validates and skips any JSON value; used for unknown fields and the id.
+    // Validates and skips any JSON value; used for unknown fields.
     void value() {
         skip_space();
         const char c = peek();
         if (c == '"') {
-            (void)string();
+            std::string scratch;
+            bool escaped = false;
+            (void)string(scratch, escaped);
         } else if (c == '{') {
             ++position_;
             skip_space();
@@ -169,7 +177,9 @@ public:
                 skip_space();
                 if (!first) { expect(','); skip_space(); }
                 first = false;
-                (void)string();
+                std::string scratch;
+                bool escaped = false;
+                (void)string(scratch, escaped);
                 skip_space();
                 expect(':');
                 value();
@@ -231,134 +241,153 @@ private:
         if (position_ == start) throw ParseError("invalid JSON value");
     }
 
-    const std::string& text_;
+    std::string_view text_;
     std::size_t position_ = 0;
 };
 
-void write_json_string(std::ostream& out, const std::string& value) {
+void write_json_string(std::string& out, const std::string& value) {
     static const char hex[] = "0123456789abcdef";
-    out.put('"');
+    out.push_back('"');
     for (const unsigned char c : value) {
         switch (c) {
-        case '"': out << "\\\""; break;
-        case '\\': out << "\\\\"; break;
-        case '\b': out << "\\b"; break;
-        case '\f': out << "\\f"; break;
-        case '\n': out << "\\n"; break;
-        case '\r': out << "\\r"; break;
-        case '\t': out << "\\t"; break;
+        case '"': out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\b': out += "\\b"; break;
+        case '\f': out += "\\f"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
         default:
             if (c < 0x20) {
-                out << "\\u00" << hex[(c >> 4) & 0xf] << hex[c & 0xf];
+                out += "\\u00";
+                out.push_back(hex[(c >> 4) & 0xf]);
+                out.push_back(hex[c & 0xf]);
             } else {
-                out.put(static_cast<char>(c));
+                out.push_back(static_cast<char>(c));
             }
             break;
         }
     }
-    out.put('"');
+    out.push_back('"');
 }
 
+// One to_chars call covers integers and doubles alike; operator<< on an integer
+// goes through the locale-aware num_put path and is far more expensive than the
+// rest of a small result row.
 template <class Number>
-void write_number(std::ostream& out, Number value) {
+void write_number(std::string& out, Number value) {
     if (!std::isfinite(static_cast<double>(value)))
         throw std::runtime_error("non-finite number in JSON response");
     char buffer[64];
     const auto result = std::to_chars(buffer, buffer + sizeof buffer, value);
     if (result.ec != std::errc{}) throw std::runtime_error("cannot format JSON number");
-    out.write(buffer, result.ptr - buffer);
+    out.append(buffer, static_cast<std::size_t>(result.ptr - buffer));
 }
 
-void write_value(std::ostream& out, const Value& value) {
+void write_value(std::string& out, const Value& value) {
     if (const auto* number = std::get_if<std::int64_t>(&value)) {
-        out << *number;
+        write_number(out, *number);
     } else if (const auto* text = std::get_if<std::string>(&value)) {
         write_json_string(out, *text);
     } else if (const auto* distance = std::get_if<double>(&value)) {
         write_number(out, *distance);
     } else {
-        out.put('[');
+        out.push_back('[');
         const auto& vector = std::get<Vector>(value);
         for (std::size_t i = 0; i < vector.size(); ++i) {
-            if (i) out.put(',');
+            if (i) out.push_back(',');
             write_number(out, vector[i]);
         }
-        out.put(']');
+        out.push_back(']');
     }
 }
 
-void finish_line(std::ostream& out) {
-    out.put('\n');
-    out.flush();
-    if (!out) throw std::runtime_error("cannot write protocol output");
-}
+// Responses larger than this are handed to the stream in pieces so peak memory
+// stays bounded for wide result sets.
+constexpr std::size_t emit_threshold = 64 * 1024;
 
 } // namespace
 
 JsonSink::JsonSink(std::ostream& output, std::string id) : output_(output), id_(std::move(id)) {}
 
+void JsonSink::emit(bool flush_terminator) {
+    if (flush_terminator) out_.push_back('\n');
+    output_.write(out_.data(), static_cast<std::streamsize>(out_.size()));
+    out_.clear();
+    output_.flush();
+    if (!output_) throw std::runtime_error("cannot write protocol output");
+}
+
+void JsonSink::trim() {
+    if (out_.size() >= emit_threshold) emit(false);
+}
+
 void JsonSink::begin() {
     if (started_) return;
     started_ = true;
-    output_ << "{\"id\":";
-    if (id_.empty()) output_ << "null";
-    else output_ << id_;
-    output_ << ",\"ok\":true";
+    out_ += "{\"id\":";
+    if (id_.empty()) out_ += "null";
+    else out_ += id_;
+    out_ += ",\"ok\":true";
 }
 
 void JsonSink::columns(const std::vector<std::string>& names) {
     begin();
-    output_ << ",\"columns\":[";
+    out_ += ",\"columns\":[";
     for (std::size_t i = 0; i < names.size(); ++i) {
-        if (i) output_.put(',');
-        write_json_string(output_, names[i]);
+        if (i) out_.push_back(',');
+        write_json_string(out_, names[i]);
     }
-    output_ << "],\"rows\":[";
+    out_ += "],\"rows\":[";
     in_rows_ = true;
+    trim();
 }
 
 void JsonSink::row(const Row& values) {
     if (!in_rows_) throw std::logic_error("row() before columns()");
-    if (!first_row_) output_.put(',');
+    if (!first_row_) out_.push_back(',');
     first_row_ = false;
-    output_.put('[');
+    out_.push_back('[');
     for (std::size_t i = 0; i < values.size(); ++i) {
-        if (i) output_.put(',');
-        write_value(output_, values[i]);
+        if (i) out_.push_back(',');
+        write_value(out_, values[i]);
     }
-    output_.put(']');
+    out_.push_back(']');
+    trim();
 }
 
 void JsonSink::end(std::uint64_t) {
     if (!in_rows_) throw std::logic_error("end() before columns()");
-    output_ << "]}";
+    out_ += "]}";
     finish();
 }
 
 void JsonSink::changed(std::uint64_t rows) {
     begin();
-    output_ << ",\"affected_rows\":" << rows << '}';
+    out_ += ",\"affected_rows\":";
+    write_number(out_, rows);
+    out_.push_back('}');
     finish();
 }
 
 void JsonSink::done() {
     begin();
-    output_.put('}');
+    out_.push_back('}');
     finish();
 }
 
 void JsonSink::error(const std::string& code, const std::string& message) {
     if (started_) throw std::logic_error("error() after a success response started");
-    output_ << "{\"id\":";
-    if (id_.empty()) output_ << "null";
-    else output_ << id_;
-    output_ << ",\"ok\":false,\"error\":{\"code\":";
-    write_json_string(output_, code);
-    output_ << ",\"message\":";
-    write_json_string(output_, message);
-    output_ << "}}";
+    out_ += "{\"id\":";
+    if (id_.empty()) out_ += "null";
+    else out_ += id_;
+    out_ += ",\"ok\":false,\"error\":{\"code\":";
+    write_json_string(out_, code);
+    out_ += ",\"message\":";
+    write_json_string(out_, message);
+    out_ += "}}";
     started_ = true;
-    finish_line(output_);
+    emit(true);
     finished_ = true;
 }
 
@@ -367,46 +396,127 @@ void JsonSink::abandon() {
     // No closing bytes and no newline: a partially sent success response must
     // stay incomplete so no client can mistake it for a valid result. Raising
     // the failure to the protocol loop is the caller's job.
+    emit(false);
     abandoned_ = true;
 }
 
 void JsonSink::finish() {
-    finish_line(output_);
+    emit(true);
     finished_ = true;
 }
 
-bool parse_json_request(const std::string& line, JsonRequest& request, std::string& message) {
+namespace {
+
+constexpr std::size_t line_buffer = 1024 * 1024;
+
+} // namespace
+
+LineReader::LineReader(std::istream& input) : input_(input), buffer_(line_buffer, '\0') {}
+
+bool LineReader::next(std::string_view& line) {
+    for (;;) {
+        if (cursor_ < filled_) {
+            const char* const start = buffer_.data() + cursor_;
+            const auto remaining = filled_ - cursor_;
+            if (const void* found = std::memchr(start, '\n', remaining)) {
+                const auto length = static_cast<std::size_t>(static_cast<const char*>(found) - start);
+                cursor_ += length + 1;
+                line = {start, length};
+                return true;
+            }
+        }
+        if (ended_) return false;
+        if (filled_ == buffer_.size()) {
+            // Only now is the buffer genuinely full: either slide the unfinished
+            // line to the front, or grow if the line alone fills the buffer.
+            // Compacting on every refill instead would move the tail of a long
+            // line once per chunk, which is quadratic in the line length.
+            if (cursor_ > 0) {
+                const std::size_t keep = filled_ - cursor_;
+                std::memmove(buffer_.data(), buffer_.data() + cursor_, keep);
+                cursor_ = 0;
+                filled_ = keep;
+            } else {
+                buffer_.resize(buffer_.size() * 2);
+            }
+        }
+        // Block for the first byte, then take only what the stream already has
+        // buffered. sgetn() on its own asks for the whole buffer and would wait
+        // for a request that only arrives after this response is sent.
+        auto* const stream = input_.rdbuf();
+        if (stream->sgetc() == std::char_traits<char>::eof()) {
+            ended_ = true;
+            if (filled_ == 0) return false;
+            // A final line without a terminator is still a line.
+            line = {buffer_.data(), filled_};
+            cursor_ = filled_;
+            return true;
+        }
+        const auto space = buffer_.size() - filled_;
+        const auto available = stream->in_avail() > 0
+            ? static_cast<std::size_t>(stream->in_avail()) : std::size_t{1};
+        const auto got = stream->sgetn(buffer_.data() + filled_, static_cast<std::streamsize>(
+            available < space ? available : space));
+        if (got <= 0) {
+            ended_ = true;
+            if (filled_ == 0) return false;
+            line = {buffer_.data(), filled_};
+            cursor_ = filled_;
+            return true;
+        }
+        filled_ += static_cast<std::size_t>(got);
+    }
+}
+
+bool parse_json_request(std::string_view line, JsonRequest& request, std::string& message) {
     try {
         Scanner scanner(line);
+        std::string scratch;
         scanner.skip_space();
         scanner.expect('{');
-        std::set<std::string> seen;
+        // Keys are short, so these stay inside their small-string buffers.
+        std::array<std::string, 8> seen;
+        std::size_t seen_count = 0;
         scanner.skip_space();
         bool first = true;
         while (scanner.peek() != '}') {
             if (!first) { scanner.expect(','); scanner.skip_space(); }
             first = false;
-            const std::string key = scanner.string();
-            if (!seen.insert(key).second) throw ParseError("duplicate JSON key: " + key);
+            bool escaped = false;
+            const std::string_view key = scanner.string(scratch, escaped);
+            for (std::size_t i = 0; i < seen_count; ++i) {
+                if (seen[i] == key) throw ParseError("duplicate JSON key: " + std::string(key));
+            }
+            if (seen_count < seen.size()) seen[seen_count++].assign(key.data(), key.size());
             scanner.skip_space();
             scanner.expect(':');
             scanner.skip_space();
             if (key == "id") {
                 const std::size_t start = scanner.position();
                 scanner.value();
-                request.id = line.substr(start, scanner.position() - start);
+                request.id.assign(line.data() + start, scanner.position() - start);
                 request.has_id = true;
             } else if (key == "op" || key == "sql" || key == "search_mode") {
-                if (scanner.peek() != '"') throw ParseError(key + " must be a JSON string");
-                std::string value = scanner.string();
+                if (scanner.peek() != '"') throw ParseError(std::string(key) + " must be a JSON string");
+                scratch.clear();
+                escaped = false;
+                std::string_view value = scanner.string(scratch, escaped);
+                if (escaped) {
+                    // Decoded text lives in `scratch`, so give the field its own
+                    // storage before the next key reuses the buffer.
+                    std::string& owner = key == "op" ? request.op_text
+                        : (key == "sql" ? request.sql_text : request.mode_text);
+                    owner.assign(value.data(), value.size());
+                    value = owner;
+                }
                 if (key == "op") {
-                    request.op = std::move(value);
+                    request.op = value;
                     request.has_op = true;
                 } else if (key == "sql") {
-                    request.sql = std::move(value);
+                    request.sql = value;
                     request.has_sql = true;
                 } else {
-                    request.search_mode = std::move(value);
+                    request.search_mode = value;
                 }
             } else {
                 scanner.value();
@@ -450,9 +560,10 @@ bool reject_statement(JsonSink& sink, std::ostream& diagnostics, const std::stri
 
 int run_json_protocol(Database& database, std::istream& input, std::ostream& output,
                       std::ostream& diagnostics) {
-    std::string line;
-    while (std::getline(input, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+    LineReader reader(input);
+    std::string_view line;
+    while (reader.next(line)) {
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
         if (line.empty()) continue;
         JsonRequest request;
         std::string message;
@@ -486,7 +597,7 @@ int run_json_protocol(Database& database, std::istream& input, std::ostream& out
         }
         if (request.op != "execute") {
             JsonSink rejected(output, request.id);
-            rejected.error("UNSUPPORTED_OP", "unsupported op: " + request.op);
+            rejected.error("UNSUPPORTED_OP", "unsupported op: " + std::string(request.op));
             continue;
         }
         if (!request.has_sql) {
