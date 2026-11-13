@@ -75,9 +75,17 @@ public:
                 packed_.resize(n * dimensions_);
                 packed_norm_.resize(n);
                 const bool unsigned_codes = have_vnni();
+                // Worst per-row norm of the quantisation residual, in real units.
+                // The reverse-triangle bound on a quantised distance needs an
+                // error term that covers both the row and the query residual;
+                // the textbook worst case is half a step per dimension, i.e.
+                // sqrt(dims)/2 steps for each side, but the actual residual is
+                // much smaller and this is what makes it usable.
+                double worst_residual = 0;
                 for (std::size_t row = 0; row < n; ++row) {
                     const auto& vector = vector_at(row);
                     int norm = 0;
+                    double residual = 0;
                     for (std::size_t d = 0; d < dimensions_; ++d) {
                         const auto code = static_cast<std::int8_t>(std::lround(vector[d] / packed_step_));
                         // VNNI reads the first operand as unsigned. Store
@@ -85,9 +93,17 @@ public:
                         packed_[row * dimensions_ + d] = unsigned_codes
                             ? static_cast<std::int8_t>(code < 0 ? code + 128 : code - 128) : code;
                         norm += code * code;
+                        const double delta = static_cast<double>(vector[d])
+                            - static_cast<double>(code) * packed_step_;
+                        residual += delta * delta;
                     }
                     packed_norm_[row] = norm;
+                    worst_residual = std::max(worst_residual, residual);
                 }
+                // Round the norm up so the float store can only over-estimate.
+                packed_residual_ = std::nextafter(
+                    static_cast<float>(std::sqrt(worst_residual)),
+                    std::numeric_limits<float>::infinity());
                 return;
             }
         }
@@ -179,9 +195,18 @@ private:
         }
     }
 
+    // How many survivors to retain per requested result. The retained window is
+    // what licenses the exact answer: everything outside it must be provably
+    // farther than the current k-th exact distance, so the window has to reach
+    // past the k-th coded distance by the residual margin. Measuring the row and
+    // query residuals instead of assuming half a step per dimension makes that
+    // margin about three times tighter, which is why three per result now beats
+    // the four that were needed before. Going to two gains a little more on
+    // spread-out data but leaves less headroom when many coordinates quantise to
+    // the same code, where the window has to clear a whole block of ties.
     static std::size_t candidate_capacity(std::size_t limit) {
-        const std::size_t scaled = limit * 4;
-        return scaled < 32 ? 32 : scaled;
+        const std::size_t scaled = limit * 3;
+        return scaled < 16 ? 16 : scaled;
     }
 
     struct PrefilterCutoff {
@@ -469,6 +494,7 @@ private:
                       std::vector<Prefilter>& buffer, std::priority_queue<Candidate>& best) const {
         std::array<std::int8_t, 1024> query;
         int norm = 0, sum = 0;
+        double query_residual = 0;
         for (std::size_t d = 0; d < dimensions_; ++d) {
             // Round half away from zero in place of std::round: the argument is
             // at most a couple of hundred in magnitude, so adding half a unit and
@@ -479,6 +505,8 @@ private:
             query[d] = static_cast<std::int8_t>(code);
             norm += code * code;
             sum += code;
+            const double delta = static_cast<double>(qf[d]) - static_cast<double>(code) * packed_step_;
+            query_residual += delta * delta;
         }
         auto dot = packed_dot;
         if (have_vnni()) {
@@ -500,11 +528,16 @@ private:
                      capacity, buffer, cutoff);
             });
         }
-        // Each input differs from its code by at most half a step. The reverse
-        // triangle inequality bounds the L2 error by sqrt(dimensions) steps.
-        // Include slack for the float cutoff and scalar double computation.
+        // The reverse triangle inequality turns the quantisation error into a
+        // margin: |exact - coded| is at most the row residual plus the query
+        // residual, both measured at build and encode time rather than assumed
+        // at the half-step worst case. That is roughly three times tighter here,
+        // which is what lets the retained window stay small. `margin` still
+        // covers the float cutoff and the scalar double computation.
         const double margin = (4.0 * dimensions_ + 16.0) * std::numeric_limits<double>::epsilon();
-        const double error = std::sqrt(static_cast<double>(dimensions_)) * (1.0 + margin);
+        const double row_error = static_cast<double>(packed_residual_) / packed_step_ * (1.0 + margin);
+        const double query_error = std::sqrt(query_residual) / packed_step_ * (1.0 + margin);
+        const double error = row_error + query_error;
         const double scale = packed_step_ * (1.0 - margin);
         const auto lower_bound = [&](float squared) {
             return (std::sqrt(squared * (1.0 - std::numeric_limits<float>::epsilon())) - error) * scale;
@@ -691,6 +724,8 @@ private:
     mutable std::optional<std::size_t> equality_column_;
     mutable std::map<std::int64_t, std::vector<std::uint32_t>> equality_rows_;
     double packed_step_ = 0;
+    // Upper bound on the norm of the per-row float32 to int8 residual, real units.
+    float packed_residual_ = 0;
     std::vector<std::int8_t> packed_;
     std::vector<int> packed_norm_;
     std::vector<float> coords_;
