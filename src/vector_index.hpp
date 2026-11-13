@@ -209,10 +209,27 @@ private:
         return scaled < 16 ? 16 : scaled;
     }
 
+    // Retained-set cutoff. `squared` bounds every discarded row; `id` carries the
+    // same tie-break the compaction uses, so a candidate that merely ties the
+    // cutoff cannot keep re-entering the buffer.
     struct PrefilterCutoff {
         float squared = std::numeric_limits<float>::infinity();
+        std::int64_t id = std::numeric_limits<std::int64_t>::max();
         bool discarded = false;
     };
+
+    // True when the candidate can still displace something the window keeps.
+    // Comparing only the distance admits every tie, and a table of identical or
+    // heavily clustered vectors then re-fills the buffer and compacts once per
+    // `capacity` rows for the whole scan: on 4000 identical rows that is a
+    // hundred-odd O(capacity) partitions where a handful suffice. The id test
+    // costs nothing on spread-out data because distances there rarely tie, and it
+    // matches the ordering compact() itself keeps, so the retained set is
+    // unchanged.
+    static bool admits(const Prefilter& candidate, const PrefilterCutoff& cutoff) {
+        if (candidate.squared > cutoff.squared) return false;
+        return candidate.squared < cutoff.squared || candidate.id < cutoff.id;
+    }
 
     // Every discarded approximate distance is at least the cutoff. Subsequent
     // compactions can only lower it.
@@ -220,13 +237,14 @@ private:
         const auto last_kept = buffer.begin() + static_cast<std::ptrdiff_t>(keep - 1);
         std::nth_element(buffer.begin(), last_kept, buffer.end());
         cutoff.squared = last_kept->squared;
+        cutoff.id = last_kept->id;
         buffer.resize(keep);
         cutoff.discarded = true;
     }
 
     static void push(const Prefilter& candidate, std::size_t capacity,
                      std::vector<Prefilter>& buffer, PrefilterCutoff& cutoff) {
-        if (!(candidate.squared <= cutoff.squared)) return;
+        if (!admits(candidate, cutoff)) return;
         buffer.push_back(candidate);
         if (buffer.size() >= capacity * 2) compact(buffer, capacity, cutoff);
     }
@@ -672,21 +690,19 @@ private:
                 const float t2 = p2[d] - qd; s2 += t2 * t2;
                 const float t3 = p3[d] - qd; s3 += t3 * t3;
             }
-            if (s0 <= cutoff.squared)
-                buffer.push_back(Prefilter::make(s0, ids_[row + 0], static_cast<std::uint32_t>(row + 0)));
-            if (s1 <= cutoff.squared)
-                buffer.push_back(Prefilter::make(s1, ids_[row + 1], static_cast<std::uint32_t>(row + 1)));
-            if (s2 <= cutoff.squared)
-                buffer.push_back(Prefilter::make(s2, ids_[row + 2], static_cast<std::uint32_t>(row + 2)));
-            if (s3 <= cutoff.squared)
-                buffer.push_back(Prefilter::make(s3, ids_[row + 3], static_cast<std::uint32_t>(row + 3)));
-            if (buffer.size() >= capacity * 2) compact(buffer, capacity, cutoff);
+            push(Prefilter::make(s0, ids_[row + 0], static_cast<std::uint32_t>(row + 0)),
+                 capacity, buffer, cutoff);
+            push(Prefilter::make(s1, ids_[row + 1], static_cast<std::uint32_t>(row + 1)),
+                 capacity, buffer, cutoff);
+            push(Prefilter::make(s2, ids_[row + 2], static_cast<std::uint32_t>(row + 2)),
+                 capacity, buffer, cutoff);
+            push(Prefilter::make(s3, ids_[row + 3], static_cast<std::uint32_t>(row + 3)),
+                 capacity, buffer, cutoff);
         }
         for (; row < total; ++row) {
             const float s = single_row(q, scan_coordinates(row), dims);
-            if (!(s <= cutoff.squared)) continue;
-            buffer.push_back(Prefilter::make(s, ids_[row], static_cast<std::uint32_t>(row)));
-            if (buffer.size() >= capacity * 2) compact(buffer, capacity, cutoff);
+            push(Prefilter::make(s, ids_[row], static_cast<std::uint32_t>(row)),
+                 capacity, buffer, cutoff);
         }
     }
 #endif
