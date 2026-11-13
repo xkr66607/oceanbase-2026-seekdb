@@ -514,20 +514,6 @@ private:
             if (dimensions_ == 128) dot = packed_dot_vnni<128>;
         }
         const int bias = 128 * sum;
-        PrefilterCutoff cutoff;
-        if (all_rows && dimensions_ == 128 && have_vnni()) {
-            sweep_packed_128(query.data(), norm + 2 * bias, capacity, buffer, cutoff);
-        } else if (positions && dimensions_ == 128 && have_vnni() && !positions->empty()) {
-            sweep_packed_rows_128(positions->data(), positions->size(), query.data(),
-                                  norm + 2 * bias, capacity, buffer, cutoff);
-        } else {
-            each_eligible([&](std::size_t row) {
-                const int squared = packed_norm_[row] + norm - 2 *
-                    dot(packed_.data() + row * dimensions_, query.data(), dimensions_, bias);
-                push(Prefilter::make(static_cast<float>(squared), ids_[row], static_cast<std::uint32_t>(row)),
-                     capacity, buffer, cutoff);
-            });
-        }
         // The reverse triangle inequality turns the quantisation error into a
         // margin: |exact - coded| is at most the row residual plus the query
         // residual, both measured at build and encode time rather than assumed
@@ -542,20 +528,53 @@ private:
         const auto lower_bound = [&](float squared) {
             return (std::sqrt(squared * (1.0 - std::numeric_limits<float>::epsilon())) - error) * scale;
         };
-        if (buffer.size() > limit) {
-            // Seed the exact heap with the nearest packed candidates to make
-            // its cutoff useful immediately. Strict comparison preserves ties.
-            std::nth_element(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(limit), buffer.end());
+
+        // Escalation instead of immediate surrender. When the retained window
+        // cannot license the answer - every row in it quantises to the same
+        // distance as the k-th, which is what duplicated or heavily clustered
+        // vectors produce - the next attempt keeps a wider window rather than
+        // dropping straight to a full exact rescan. One retry is another pass over
+        // the int8 codes, about a quarter of what the double-precision scan costs,
+        // and the loop ends at the latest when the window covers every eligible
+        // row: then nothing was dropped, `discarded` stays false, and the answer is
+        // exact by construction.
+        const std::size_t eligible = positions ? positions->size() : rows_.size();
+        std::size_t window = capacity;
+        for (;;) {
+            buffer.clear();
+            if (buffer.capacity() < window * 2 + 3) buffer.reserve(window * 2 + 3);
+            PrefilterCutoff cutoff;
+            if (all_rows && dimensions_ == 128 && have_vnni()) {
+                sweep_packed_128(query.data(), norm + 2 * bias, window, buffer, cutoff);
+            } else if (positions && dimensions_ == 128 && have_vnni() && !positions->empty()) {
+                sweep_packed_rows_128(positions->data(), positions->size(), query.data(),
+                                      norm + 2 * bias, window, buffer, cutoff);
+            } else {
+                each_eligible([&](std::size_t row) {
+                    const int squared = packed_norm_[row] + norm - 2 *
+                        dot(packed_.data() + row * dimensions_, query.data(), dimensions_, bias);
+                    push(Prefilter::make(static_cast<float>(squared), ids_[row],
+                                         static_cast<std::uint32_t>(row)),
+                         window, buffer, cutoff);
+                });
+            }
+            if (buffer.size() > limit) {
+                // Seed the exact heap with the nearest packed candidates to make
+                // its cutoff useful immediately. Strict comparison keeps ties.
+                std::nth_element(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(limit),
+                                 buffer.end());
+            }
+            for (const auto& item : buffer) {
+                if (best.size() == limit && best.top().distance < lower_bound(item.squared)) continue;
+                offer({distance_of(vector_at(item.row), qd), item.id, item.row}, limit, best);
+            }
+            if (!cutoff.discarded
+                || (best.size() == limit && best.top().distance < lower_bound(cutoff.squared)))
+                return true;
+            if (window >= eligible) return false;
+            best = {};
+            window = std::min(eligible, window * 4);
         }
-        for (const auto& item : buffer) {
-            if (best.size() == limit && best.top().distance < lower_bound(item.squared)) continue;
-            offer({distance_of(vector_at(item.row), qd), item.id, item.row}, limit, best);
-        }
-        if (!cutoff.discarded || (best.size() == limit && best.top().distance < lower_bound(cutoff.squared)))
-            return true;
-        buffer.clear();
-        best = {};
-        return false;
     }
 
     __attribute__((target("avx2,fma"), always_inline))
