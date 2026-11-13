@@ -61,9 +61,10 @@ private:
 };
 
 // One parsed request line. `sql`, `op` and `search_mode` point either into the
-// line the reader returned or into the field's own decoding buffer, and stay
-// valid until the request is destroyed. Keeping the common unescaped case as a
-// view is what stops the 100 KB SQL text of a bulk INSERT from being copied.
+// line buffer owned by the protocol loop or into the field's own decoding
+// storage, and stay valid until the request is destroyed. Keeping the common
+// unescaped case as a view is what stops the ~100 KB SQL text of a bulk INSERT
+// from being copied again on its way to the parser.
 struct JsonRequest {
     std::string id; // raw request JSON text, preserves the original JSON type
     bool has_id = false;
@@ -76,28 +77,6 @@ struct JsonRequest {
     std::string op_text;
     std::string sql_text;
     std::string mode_text;
-};
-
-// Splits a byte stream into physical lines without copying them: the whole
-// request stays in one reusable buffer, and only a line that straddles a refill
-// boundary is moved. std::getline would instead push every byte through
-// streambuf::sbumpc and then copy the line, which is measurable at the tens of
-// megabytes of SQL that one benchmark run sends.
-class LineReader {
-public:
-    explicit LineReader(std::istream& input);
-
-    // Stores the next line, without its terminator, in `line` and returns true;
-    // returns false at end of input. The view is invalidated by the following
-    // next() call, and is empty for an empty line.
-    bool next(std::string_view& line);
-
-private:
-    std::istream& input_;
-    std::string buffer_;
-    std::size_t cursor_ = 0;
-    std::size_t filled_ = 0;
-    bool ended_ = false;
 };
 
 // Parses one physical line as a UTF-8 JSON object. The id value is kept as raw

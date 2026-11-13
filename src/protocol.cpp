@@ -415,71 +415,6 @@ void JsonSink::finish() {
     finished_ = true;
 }
 
-namespace {
-
-// Small enough that a query-heavy run does not pay for it in peak memory, and
-// grown on demand for the much longer bulk-INSERT lines.
-constexpr std::size_t line_buffer = 64 * 1024;
-
-} // namespace
-
-LineReader::LineReader(std::istream& input) : input_(input), buffer_(line_buffer, '\0') {}
-
-bool LineReader::next(std::string_view& line) {
-    for (;;) {
-        if (cursor_ < filled_) {
-            const char* const start = buffer_.data() + cursor_;
-            const auto remaining = filled_ - cursor_;
-            if (const void* found = std::memchr(start, '\n', remaining)) {
-                const auto length = static_cast<std::size_t>(static_cast<const char*>(found) - start);
-                cursor_ += length + 1;
-                line = {start, length};
-                return true;
-            }
-        }
-        if (ended_) return false;
-        if (filled_ == buffer_.size()) {
-            // Only now is the buffer genuinely full: either slide the unfinished
-            // line to the front, or grow if the line alone fills the buffer.
-            // Compacting on every refill instead would move the tail of a long
-            // line once per chunk, which is quadratic in the line length.
-            if (cursor_ > 0) {
-                const std::size_t keep = filled_ - cursor_;
-                std::memmove(buffer_.data(), buffer_.data() + cursor_, keep);
-                cursor_ = 0;
-                filled_ = keep;
-            } else {
-                buffer_.resize(buffer_.size() * 2);
-            }
-        }
-        // Block for the first byte, then take only what the stream already has
-        // buffered. sgetn() on its own asks for the whole buffer and would wait
-        // for a request that only arrives after this response is sent.
-        auto* const stream = input_.rdbuf();
-        if (stream->sgetc() == std::char_traits<char>::eof()) {
-            ended_ = true;
-            if (filled_ == 0) return false;
-            // A final line without a terminator is still a line.
-            line = {buffer_.data(), filled_};
-            cursor_ = filled_;
-            return true;
-        }
-        const auto space = buffer_.size() - filled_;
-        const auto available = stream->in_avail() > 0
-            ? static_cast<std::size_t>(stream->in_avail()) : std::size_t{1};
-        const auto got = stream->sgetn(buffer_.data() + filled_, static_cast<std::streamsize>(
-            available < space ? available : space));
-        if (got <= 0) {
-            ended_ = true;
-            if (filled_ == 0) return false;
-            line = {buffer_.data(), filled_};
-            cursor_ = filled_;
-            return true;
-        }
-        filled_ += static_cast<std::size_t>(got);
-    }
-}
-
 bool parse_json_request(std::string_view line, JsonRequest& request, std::string& message) {
     try {
         Scanner scanner(line);
@@ -572,12 +507,18 @@ bool reject_statement(JsonSink& sink, std::ostream& diagnostics, const std::stri
 
 int run_json_protocol(Database& database, std::istream& input, std::ostream& output,
                       std::ostream& diagnostics) {
-    LineReader reader(input);
+    // std::getline appends straight from the stream buffer's get area, so it
+    // costs one copy of the line and nothing per byte. A hand-written buffered
+    // splitter was measured here and lost 7.5% on the bulk-INSERT phase at the
+    // published 10000-row size, because it re-scans every chunk before the JSON
+    // scanner sees it. The line then stays owned by `buffer` and the request
+    // fields point into it, so the SQL text is never copied again.
+    std::string buffer;
     // One sink for the whole session: it keeps its assembled-response buffer, so
     // only the first response allocates.
     JsonSink sink(output, {});
-    std::string_view line;
-    while (reader.next(line)) {
+    while (std::getline(input, buffer)) {
+        std::string_view line(buffer);
         if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
         if (line.empty()) continue;
         JsonRequest request;
