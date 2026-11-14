@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
 #include <limits>
 #include <queue>
 #include <tuple>
@@ -36,15 +37,36 @@ public:
     VectorIndex(std::size_t column, std::size_t primary) : column_(column), primary_(primary) {}
 
     bool add(Row&& row, std::size_t budget) {
+        const auto dimension = std::get<Vector>(row[column_]).size();
+        // Compress before retaining the row: never keep a full float32 snapshot
+        // alongside a second complete arena, which would raise peak memory.
+        if (compact_enabled()) {
+            std::string encoded;
+            const auto& v = std::get<Vector>(row[column_]);
+            bool fits = true;
+            for (float x : v) {
+                std::uint16_t bits = 0;
+                if (!encode_half(x, bits)) { fits = false; break; }
+            }
+            if (fits) {
+                encoded.resize(dimension * 2);
+                for (std::size_t i = 0; i < dimension; ++i) {
+                    std::uint16_t bits = 0;
+                    encode_half(v[i], bits);
+                    encoded[i * 2] = static_cast<char>(bits & 255);
+                    encoded[i * 2 + 1] = static_cast<char>(bits >> 8);
+                }
+                row[column_] = std::move(encoded);
+            }
+        }
         std::size_t bytes = sizeof(Row) + row.capacity() * sizeof(Value);
         for (const auto& v : row) {
             if (auto* text = std::get_if<std::string>(&v)) bytes += text->capacity() + 1;
             if (auto* vec = std::get_if<Vector>(&v)) bytes += vec->capacity() * sizeof(float);
         }
         bytes += sizeof(Row) + 2 * sizeof(std::uint32_t);
-        if (rows_.empty()) bytes += 4096;
-        const auto& vector = std::get<Vector>(row[column_]);
-        bytes += vector.size() * sizeof(float) + sizeof(std::int64_t);
+        if (rows_.empty()) bytes += std::max<std::size_t>(4096, dimension * sizeof(float) * 4);
+        bytes += dimension * sizeof(float) + sizeof(std::int64_t);
         if (bytes > budget - bytes_) return false;
         bytes_ += bytes;
         rows_.push_back(std::move(row));
@@ -132,8 +154,21 @@ public:
             ordered.push_back(best.top());
             best.pop();
         }
+        Row materialized;
         for (auto i = ordered.rbegin(); i != ordered.rend(); ++i) {
-            if (!visit(rows_[i->row], i->distance)) break;
+            const auto& row = rows_[i->row];
+            if (std::holds_alternative<Vector>(row[column_])) {
+                if (!visit(row, i->distance)) break;
+            } else {
+                if (materialized.empty()) {
+                    materialized.resize(row.size());
+                    materialized[column_] = Vector{};
+                }
+                for (std::size_t c = 0; c < row.size(); ++c)
+                    if (c != column_) materialized[c] = row[c];
+                std::get<Vector>(materialized[column_]) = vector_at(i->row);
+                if (!visit(materialized, i->distance)) break;
+            }
         }
     }
 
@@ -168,7 +203,64 @@ private:
     };
     static_assert(sizeof(Prefilter) == 16, "prefilter survivor must stay 16 bytes");
 
-    const Vector& vector_at(std::size_t row) const { return std::get<Vector>(rows_[row][column_]); }
+    static bool compact_enabled() {
+        static const bool value = std::getenv("MVD_DISABLE_COMPACT_INDEX") == nullptr;
+        return value;
+    }
+    static bool encode_half(float x, std::uint16_t& result) {
+        std::uint32_t bits;
+        std::memcpy(&bits, &x, sizeof bits);
+        const auto sign = static_cast<std::uint16_t>((bits >> 16) & 0x8000);
+        if ((bits & 0x7fffffffU) == 0) { result = sign; return true; }
+        const auto exponent = (bits >> 23) & 255;
+        // Only exact normal binary16 and signed zero. Other float32 values
+        // stay in their original representation; no rounding is performed.
+        if (exponent < 113 || exponent > 142 || (bits & 8191) != 0) return false;
+        result = static_cast<std::uint16_t>(sign | ((exponent - 112) << 10) | ((bits >> 13) & 1023));
+        return true;
+    }
+    static float decode_half(const char* data) {
+        const auto h = static_cast<unsigned char>(data[0])
+            | (static_cast<unsigned>(static_cast<unsigned char>(data[1])) << 8);
+        const auto exponent = (h >> 10) & 31;
+        const std::uint32_t bits = ((h & 0x8000U) << 16)
+            | (exponent ? ((exponent + 112) << 23) | ((h & 1023U) << 13) : 0U);
+        float value; std::memcpy(&value, &bits, sizeof value); return value;
+    }
+#if MVD_X86
+    __attribute__((target("avx,f16c")))
+    static void decode_half_f16c(const char* data, float* values, std::size_t size) {
+        std::size_t d = 0;
+        for (; d + 8 <= size; d += 8) {
+            const auto bits = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + 2 * d));
+            _mm256_storeu_ps(values + d, _mm256_cvtph_ps(bits));
+        }
+        for (; d < size; ++d) values[d] = decode_half(data + 2 * d);
+    }
+#endif
+    static void decode_values(const char* data, float* values, std::size_t size) {
+#if MVD_X86
+        static const bool accelerated = __builtin_cpu_supports("avx")
+            && __builtin_cpu_supports("f16c")
+            && std::getenv("MVD_DISABLE_F16C_CODEC") == nullptr;
+        if (accelerated) { decode_half_f16c(data, values, size); return; }
+#endif
+        for (std::size_t d = 0; d < size; ++d) values[d] = decode_half(data + 2 * d);
+    }
+    float coordinate(const Row& row, std::size_t axis) const {
+        if (const auto* v = std::get_if<Vector>(&row[column_])) return (*v)[axis];
+        return decode_half(std::get<std::string>(row[column_]).data() + axis * 2);
+    }
+    const Vector& vector_at(std::size_t row) const {
+        if (const auto* v = std::get_if<Vector>(&rows_[row][column_])) return *v;
+        const auto& encoded = std::get<std::string>(rows_[row][column_]);
+        // Four consecutive scan rows use distinct slots and retain valid data
+        // throughout the four-row SIMD kernel.
+        auto& decoded = scratch_[row % scratch_.size()];
+        decoded.resize(encoded.size() / 2);
+        decode_values(encoded.data(), decoded.data(), decoded.size());
+        return decoded;
+    }
 
     const float* scan_coordinates(std::size_t row) const {
         return coords_.empty() ? vector_at(row).data() : coords_.data() + row * dimensions_;
@@ -228,7 +320,11 @@ private:
     // unchanged.
     static bool admits(const Prefilter& candidate, const PrefilterCutoff& cutoff) {
         if (candidate.squared > cutoff.squared) return false;
-        return candidate.squared < cutoff.squared || candidate.id < cutoff.id;
+        if (candidate.squared < cutoff.squared) return true;
+        // Inspect validity only on distance ties, preserving the usual fast path.
+        // NaNs are rejected; (+infinity, INT64_MAX) is a real initial candidate.
+        return candidate.squared == cutoff.squared
+            && (!cutoff.discarded || candidate.id < cutoff.id);
     }
 
     // Every discarded approximate distance is at least the cutoff. Subsequent
@@ -518,6 +614,7 @@ private:
             // at most a couple of hundred in magnitude, so adding half a unit and
             // truncating is exact and avoids a libm call per dimension.
             const double scaled = qf[d] / packed_step_;
+            if (!std::isfinite(scaled) || scaled < -128.0 || scaled > 128.0) return false;
             const int code = static_cast<int>(scaled < 0 ? scaled - 0.5 : scaled + 0.5);
             if (code > 127 || code < -127) return false;
             query[d] = static_cast<std::int8_t>(code);
@@ -712,8 +809,8 @@ private:
         const auto mid = lo + (hi - lo) / 2;
         std::nth_element(rows_.begin() + lo, rows_.begin() + mid, rows_.begin() + hi,
                          [&](const Row& a, const Row& b) {
-            const auto x = std::get<Vector>(a[column_])[axis];
-            const auto y = std::get<Vector>(b[column_])[axis];
+            const auto x = coordinate(a, axis);
+            const auto y = coordinate(b, axis);
             if (x != y) return x < y;
             return std::get<std::int64_t>(a[primary_]) < std::get<std::int64_t>(b[primary_]);
         });
@@ -756,6 +853,7 @@ private:
     std::size_t dimensions_ = 0;
     std::size_t bytes_ = 0;
     std::vector<Row> rows_;
+    mutable std::array<Vector, 4> scratch_;
     mutable std::optional<std::size_t> equality_column_;
     mutable std::map<std::int64_t, std::vector<std::uint32_t>> equality_rows_;
     double packed_step_ = 0;

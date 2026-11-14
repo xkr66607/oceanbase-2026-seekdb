@@ -423,6 +423,7 @@ bool parse_json_request(std::string_view line, JsonRequest& request, std::string
         scanner.expect('{');
         // Keys are short, so these stay inside their small-string buffers.
         std::array<std::string, 8> seen;
+        std::vector<std::string> overflow_seen;
         std::size_t seen_count = 0;
         scanner.skip_space();
         bool first = true;
@@ -434,16 +435,25 @@ bool parse_json_request(std::string_view line, JsonRequest& request, std::string
             for (std::size_t i = 0; i < seen_count; ++i) {
                 if (seen[i] == key) throw ParseError("duplicate JSON key: " + std::string(key));
             }
+            for (const auto& old_key : overflow_seen) {
+                if (old_key == key) throw ParseError("duplicate JSON key: " + std::string(key));
+            }
             if (seen_count < seen.size()) seen[seen_count++].assign(key.data(), key.size());
+            else overflow_seen.emplace_back(key);
+            // Escaped keys alias scratch, which is reused while decoding values.
+            // Classify once before that reuse, keeping the common path zero-copy.
+            enum class Field { Id, Op, Sql, Mode, Unknown };
+            const auto field = key == "id" ? Field::Id : key == "op" ? Field::Op
+                : key == "sql" ? Field::Sql : key == "search_mode" ? Field::Mode : Field::Unknown;
             scanner.skip_space();
             scanner.expect(':');
             scanner.skip_space();
-            if (key == "id") {
+            if (field == Field::Id) {
                 const std::size_t start = scanner.position();
                 scanner.value();
                 request.id.assign(line.data() + start, scanner.position() - start);
                 request.has_id = true;
-            } else if (key == "op" || key == "sql" || key == "search_mode") {
+            } else if (field == Field::Op || field == Field::Sql || field == Field::Mode) {
                 if (scanner.peek() != '"') throw ParseError(std::string(key) + " must be a JSON string");
                 scratch.clear();
                 escaped = false;
@@ -451,15 +461,15 @@ bool parse_json_request(std::string_view line, JsonRequest& request, std::string
                 if (escaped) {
                     // Decoded text lives in `scratch`, so give the field its own
                     // storage before the next key reuses the buffer.
-                    std::string& owner = key == "op" ? request.op_text
-                        : (key == "sql" ? request.sql_text : request.mode_text);
+                    std::string& owner = field == Field::Op ? request.op_text
+                        : (field == Field::Sql ? request.sql_text : request.mode_text);
                     owner.assign(value.data(), value.size());
                     value = owner;
                 }
-                if (key == "op") {
+                if (field == Field::Op) {
                     request.op = value;
                     request.has_op = true;
-                } else if (key == "sql") {
+                } else if (field == Field::Sql) {
                     request.sql = value;
                     request.has_sql = true;
                 } else {

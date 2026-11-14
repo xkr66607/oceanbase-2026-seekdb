@@ -293,6 +293,68 @@ class MiniVectorDBTest(unittest.TestCase):
         for q, k, tag in questions:
             check(q, k, tag)
 
+    def test_index_vectors_roundtrip_mixed_values_and_mutations(self):
+        # Indexed projection must preserve VECTOR values, including rows that
+        # cannot use the optional lossless cache representation. Transactional
+        # scans independently exercise the authoritative journal representation.
+        for dimensions in (6, 12, 128):
+            directory = self.data / str(dimensions)
+            rows = {i: (i % 3, "row" + str(i),
+                        [f32((i % 17 - 8) / 16 + d / 256)
+                         for d in range(dimensions)]) for i in range(60)}
+            rows[0] = (0, "edge", [f32(65504 if d % 2 else 2**-14)
+                                   for d in range(dimensions)])
+            rows[1] = (1, "fallback", [f32(0.1 if d % 2 else 1e-40)
+                                       for d in range(dimensions)])
+            query = "[" + ",".join(["0"] * dimensions) + "]"
+
+            def verify(session):
+                for where in ("", " WHERE g=1"):
+                    sql = ("SELECT id,body,e,L2_DISTANCE(e," + query + ") AS d FROM t"
+                           + where + " ORDER BY d LIMIT 100;")
+                    response = session.execute(sql)
+                    self.assertIs(response["ok"], True)
+                    actual = response["rows"]
+                    truth = sorted((math.sqrt(sum(float(x) * float(x) for x in v)), i)
+                                   for i, (g, _, v) in rows.items() if not where or g == 1)
+                    self.assertEqual([r[0] for r in actual], [i for _, i in truth])
+                    # K exceeds the eligible population, so ANN must traverse
+                    # every eligible row as well and preserve its projection.
+                    self.assertEqual(session.execute(sql, mode="ann")["rows"], actual)
+                    for row, (distance, ident) in zip(actual, truth):
+                        self.assertEqual(row[1], rows[ident][1])
+                        # JSON numbers use a shortest round-trip decimal, so
+                        # compare reconstructed float32 bits, not Python doubles.
+                        self.assertEqual([struct.pack('<f', x) for x in row[2]],
+                                         [struct.pack('<f', x) for x in rows[ident][2]])
+                        self.assertAlmostEqual(row[3], distance, places=9)
+                    session.execute("BEGIN;")
+                    self.assertEqual(session.execute(sql)["rows"], actual)
+                    session.execute("ROLLBACK;")
+
+            with JsonSession(directory) as session:
+                session.execute("CREATE TABLE t(id BIGINT PRIMARY KEY,g BIGINT,"
+                                f"body VARCHAR(20),e VECTOR({dimensions}));")
+                values = ",".join(f"({i},{g},'{body}',{json.dumps(v)})"
+                                  for i, (g, body, v) in rows.items())
+                self.assertIs(session.execute("INSERT INTO t VALUES " + values + ";")["ok"], True)
+                session.execute("CREATE VECTOR INDEX ix ON t(e);")
+                verify(session)
+                replacement = [f32(0.1)] * dimensions
+                session.execute("UPDATE t SET e=" + json.dumps(replacement) + " WHERE id=0;")
+                rows[0] = (0, "edge", replacement)
+                session.execute("DELETE FROM t WHERE id=1;")
+                del rows[1]
+                verify(session)
+                session.execute("BEGIN;")
+                session.execute("DELETE FROM t WHERE id=2;")
+                session.execute("ROLLBACK;")
+                verify(session)
+                session.shutdown()
+            with JsonSession(directory) as session:
+                verify(session)
+                session.shutdown()
+
     def test_topk_distance_ties_follow_primary_key(self):
         setup = ["CREATE TABLE t (id BIGINT PRIMARY KEY, g BIGINT, e VECTOR(2));",
                  "INSERT INTO t VALUES (5,1,[1,0]),(4,1,[1,0]),(3,1,[1,0]),(2,1,[1,0]),"
@@ -351,6 +413,71 @@ class MiniVectorDBTest(unittest.TestCase):
                 prefix = "SELECT id FROM docs" + condition + " ORDER BY L2_DISTANCE(e,"
                 self.assertEqual(session.execute(prefix + origin + ") LIMIT 1;")["rows"], [[269]])
                 self.assertEqual(session.execute(prefix + outside + ") LIMIT 1;")["rows"], [[1]])
+            session.shutdown()
+
+    def test_max_primary_key_with_overflowed_prefilter_distance(self):
+        with JsonSession(self.data) as session:
+            session.execute("CREATE TABLE t(id BIGINT PRIMARY KEY,e VECTOR(2));")
+            session.execute("INSERT INTO t VALUES(9223372036854775807,[1e20,0]),(1,[2e20,0]);")
+            session.execute("CREATE VECTOR INDEX ix ON t(e);")
+            for k in (1, 2):
+                sql = f"SELECT id FROM t ORDER BY L2_DISTANCE(e,[0,0]) LIMIT {k};"
+                indexed = session.execute(sql)["rows"]
+                session.execute("BEGIN;")
+                scanned = session.execute(sql)["rows"]
+                session.execute("ROLLBACK;")
+                self.assertEqual(indexed, [[9223372036854775807], [1]][:k])
+                self.assertEqual(indexed, scanned)
+            session.shutdown()
+
+    def test_jsonl_escaped_keys_and_overflow_key_duplicates(self):
+        with JsonSession(self.data) as session:
+            session.execute("CREATE TABLE t(id BIGINT PRIMARY KEY);")
+            session.execute("INSERT INTO t VALUES(7);")
+            def send(line):
+                session.process.stdin.write(line + "\n")
+                session.process.stdin.flush()
+                return json.loads(session.process.stdout.readline())
+            result = send(r'{"id":20,"\u006f\u0070":"exec\u0075te","\u0073ql":"SELECT id FROM t;","search_m\u006fde":"ex\u0061ct"}')
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["rows"], [[7]])
+            for count in (8, 20):
+                extras = ",".join(f'"x{i}":0' for i in range(count))
+                result = send("{" + extras + ',"id":21,"op":"execute","sql":"SELECT id FROM t;","op":"shutdown"}')
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["error"]["code"], "PROTOCOL")
+                self.assertEqual(session.execute("SELECT id FROM t;")["rows"], [[7]])
+            session.shutdown()
+
+    def test_quantizer_far_outside_stored_range_matches_scan(self):
+        with JsonSession(self.data) as session:
+            session.execute("CREATE TABLE t(id BIGINT PRIMARY KEY,e VECTOR(32));")
+            session.execute("INSERT INTO t VALUES(1,[" + ",".join(["1e-30"] * 32) + "]);")
+            session.execute("CREATE VECTOR INDEX ix ON t(e);")
+            for value in ("1e30", "-1e30"):
+                q = "[" + ",".join([value] * 32) + "]"
+                sql = f"SELECT id,L2_DISTANCE(e,{q}) AS d FROM t ORDER BY d LIMIT 1;"
+                indexed = session.execute(sql)["rows"]
+                session.execute("BEGIN;")
+                scanned = session.execute(sql)["rows"]
+                session.execute("ROLLBACK;")
+                self.assertEqual(indexed, scanned)
+                self.assertEqual(indexed[0][0], 1)
+            session.shutdown()
+
+    def test_recovery_and_snapshot_cross_window_large_records(self):
+        bodies = [(str(i) + "x") * (n // 2) for i, n in enumerate((262100, 32, 262150, 18, 270000), 1)]
+        expected = [[i, body] for i, body in enumerate(bodies, 1)]
+        sql = "SELECT id,body FROM t ORDER BY L2_DISTANCE(e,[0,0]) LIMIT 5;"
+        with JsonSession(self.data) as session:
+            session.execute("CREATE TABLE t(id BIGINT PRIMARY KEY,body VARCHAR(300000),e VECTOR(2));")
+            for i, body in expected:
+                session.execute(f"INSERT INTO t VALUES({i},'{body}',[0,{i}]);")
+            session.execute("CREATE VECTOR INDEX ix ON t(e);")
+            self.assertEqual(session.execute(sql)["rows"], expected)
+            session.shutdown()
+        with JsonSession(self.data) as session:
+            self.assertEqual(session.execute(sql)["rows"], expected)
             session.shutdown()
 
     def test_equal_distance_tie_returns_lowest_id(self):

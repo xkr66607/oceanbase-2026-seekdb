@@ -232,8 +232,8 @@ public:
         if (offset >= window_start_ && offset + size <= window_start_ + window_filled_)
             return {window_.data() + (offset - window_start_), size};
         refill(offset, size);
-        // The window starts at an aligned offset, so the requested bytes are not
-        // necessarily at its front.
+        // A refill starts at the requested offset. Cache hits above may instead
+        // return a view into an earlier window.
         return {window_.data() + (offset - window_start_), size};
     }
 
@@ -332,10 +332,10 @@ private:
     }
 
     void refill(std::uint64_t offset, std::size_t size) {
-        // One pread per window; align down to a block boundary so consecutive
-        // frames do not each start a new partially used window.
+        // Advance from the first missing byte. Aligning down rereads nearly an
+        // entire old window whenever a header or payload crosses its boundary.
         constexpr std::uint64_t quantum = 256 * 1024;
-        const std::uint64_t start = offset / quantum * quantum;
+        const std::uint64_t start = offset;
         std::uint64_t want = offset + size - start;
         if (want < quantum) want = quantum;
         if (want > end_ - start) want = end_ - start;
