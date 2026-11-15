@@ -37,6 +37,7 @@ public:
     VectorIndex(std::size_t column, std::size_t primary) : column_(column), primary_(primary) {}
 
     bool add(Row&& row, std::size_t budget) {
+        budget_ = budget;
         const auto dimension = std::get<Vector>(row[column_]).size();
         // Compress before retaining the row: never keep a full float32 snapshot
         // alongside a second complete arena, which would raise peak memory.
@@ -126,6 +127,7 @@ public:
                 packed_residual_ = std::nextafter(
                     static_cast<float>(std::sqrt(worst_residual)),
                     std::numeric_limits<float>::infinity());
+                build_blocks();
                 return;
             }
         }
@@ -134,6 +136,7 @@ public:
         for (std::size_t row = 0; row < n; ++row)
             std::memcpy(coords_.data() + row * dimensions_, vector_at(row).data(),
                         dimensions_ * sizeof(float));
+        build_blocks();
     }
 
     void query(const Vector& q, std::size_t limit, bool approximate, bool filtered,
@@ -145,6 +148,8 @@ public:
         std::priority_queue<Candidate> best;
         if (approximate) {
             search(0, rows_.size(), 0, query.data(), limit, 1.01, filter, best);
+        } else if (!filtered && !blocks_.empty()) {
+            block_exact(query.data(), limit, filter, best);
         } else {
             exact_scan(q.data(), query.data(), limit, filtered, filter, best, equality);
         }
@@ -173,6 +178,109 @@ public:
     }
 
 private:
+    struct Candidate;
+    static constexpr std::size_t block_size = 64;
+    struct Block {
+        std::size_t begin, end;
+        std::int64_t min_id;
+        bool constant;
+    };
+
+    void clear_blocks() {
+        std::vector<Block>().swap(blocks_);
+        std::vector<float>().swap(box_min_);
+        std::vector<float>().swap(box_max_);
+    }
+
+    void build_blocks() {
+        if (rows_.size() < 128 || dimensions_ > 2048
+            || std::getenv("MVD_DISABLE_BLOCK_BOUNDS")) return;
+        const auto count = (rows_.size() + block_size - 1) / block_size;
+        // Charge both bounds, exact vector capacities, and construction/query
+        // bookkeeping with slack. Insufficient room keeps the original path.
+        const auto charge = count * (2 * dimensions_ * sizeof(float)
+                                     + sizeof(Block) + 64)
+                            + 2 * dimensions_ * sizeof(float) + 4096;
+        if (bytes_ > budget_ || charge > budget_ - bytes_) return;
+        try {
+            blocks_.reserve(count);
+            box_min_.assign(count * dimensions_, std::numeric_limits<float>::infinity());
+            box_max_.assign(count * dimensions_, -std::numeric_limits<float>::infinity());
+            Vector global_min(dimensions_, std::numeric_limits<float>::infinity());
+            Vector global_max(dimensions_, -std::numeric_limits<float>::infinity());
+            double local_span = 0, global_span = 0;
+            for (std::size_t b = 0; b < count; ++b) {
+                const auto begin = b * block_size;
+                const auto end = std::min(begin + block_size, rows_.size());
+                auto* lo = box_min_.data() + b * dimensions_;
+                auto* hi = box_max_.data() + b * dimensions_;
+                auto id = std::numeric_limits<std::int64_t>::max();
+                for (auto row = begin; row < end; ++row) {
+                    const auto& values = vector_at(row);
+                    id = std::min(id, ids_[row]);
+                    for (std::size_t d = 0; d < dimensions_; ++d) {
+                        lo[d] = std::min(lo[d], values[d]);
+                        hi[d] = std::max(hi[d], values[d]);
+                    }
+                }
+                bool constant = true;
+                for (std::size_t d = 0; d < dimensions_; ++d) {
+                    const double delta = static_cast<double>(hi[d]) - lo[d];
+                    local_span += delta * delta;
+                    constant = constant && lo[d] == hi[d];
+                    global_min[d] = std::min(global_min[d], lo[d]);
+                    global_max[d] = std::max(global_max[d], hi[d]);
+                }
+                blocks_.push_back({begin, end, id, constant});
+            }
+            for (std::size_t d = 0; d < dimensions_; ++d) {
+                const double delta = static_cast<double>(global_max[d]) - global_min[d];
+                global_span += delta * delta;
+            }
+            // Broad random blocks provide weak bounds. Pay no query-time
+            // bounding cost when the observed geometry offers little pruning.
+            if (global_span > 0 && local_span > .20 * count * global_span) {
+                clear_blocks();
+                return;
+            }
+            bytes_ += charge;
+        } catch (const std::bad_alloc&) {
+            clear_blocks();
+        }
+    }
+
+    void block_exact(const double* q, std::size_t limit, const Predicate& filter,
+                     std::priority_queue<Candidate>& best) const {
+        struct Bound { double distance; std::int64_t id; std::size_t block; };
+        std::vector<Bound> order;
+        order.reserve(blocks_.size());
+        for (std::size_t b = 0; b < blocks_.size(); ++b) {
+            const auto* lo = box_min_.data() + b * dimensions_;
+            const auto* hi = box_max_.data() + b * dimensions_;
+            double squared = 0;
+            for (std::size_t d = 0; d < dimensions_; ++d) {
+                const double nearest = std::max(static_cast<double>(lo[d]),
+                                               std::min(q[d], static_cast<double>(hi[d])));
+                const double delta = nearest - q[d];
+                squared += delta * delta;
+            }
+            order.push_back({std::sqrt(squared), blocks_[b].min_id, b});
+        }
+        std::sort(order.begin(), order.end(), [](const Bound& a, const Bound& b) {
+            return std::tie(a.distance, a.id) < std::tie(b.distance, b.id);
+        });
+        for (const auto& bound : order) {
+            if (best.size() == limit && (bound.distance > best.top().distance
+                || (bound.distance == best.top().distance && bound.id >= best.top().id))) break;
+            const auto& block = blocks_[bound.block];
+            for (auto row = block.begin; row < block.end; ++row) {
+                if (!filter(rows_[row])) continue;
+                const auto distance = block.constant ? bound.distance : distance_of(vector_at(row), q);
+                offer({distance, ids_[row], row}, limit, best);
+            }
+        }
+    }
+
     static constexpr std::size_t leaf = 24;
 
     struct Candidate {
@@ -852,6 +960,9 @@ private:
     std::size_t primary_;
     std::size_t dimensions_ = 0;
     std::size_t bytes_ = 0;
+    std::size_t budget_ = 0;
+    std::vector<Block> blocks_;
+    std::vector<float> box_min_, box_max_;
     std::vector<Row> rows_;
     mutable std::array<Vector, 4> scratch_;
     mutable std::optional<std::size_t> equality_column_;
