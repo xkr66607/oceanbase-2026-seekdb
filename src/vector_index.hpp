@@ -1,6 +1,7 @@
 #pragma once
 
 #include "db.hpp"
+#include "half.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,14 +37,19 @@ class VectorIndex {
 public:
     VectorIndex(std::size_t column, std::size_t primary) : column_(column), primary_(primary) {}
 
+    static bool compact_snapshot_enabled() { return compact_enabled(); }
+
     bool add(Row&& row, std::size_t budget) {
         budget_ = budget;
-        const auto dimension = std::get<Vector>(row[column_]).size();
+        const auto* vector = std::get_if<Vector>(&row[column_]);
+        // The index loader may supply the vector column already in the
+        // snapshot's byte format when it comes from a half journal record.
+        const auto dimension = vector ? vector->size() : std::get<std::string>(row[column_]).size() / 2;
         // Compress before retaining the row: never keep a full float32 snapshot
         // alongside a second complete arena, which would raise peak memory.
-        if (compact_enabled()) {
+        if (vector && compact_enabled()) {
             std::string encoded;
-            const auto& v = std::get<Vector>(row[column_]);
+            const auto& v = *vector;
             bool fits = true;
             for (float x : v) {
                 std::uint16_t bits = 0;
@@ -98,6 +104,7 @@ public:
                     max_value = std::max(max_value, std::abs(static_cast<double>(value)));
             if (max_value > 0) {
                 packed_step_ = max_value / 127.0;
+                const double inverse_step = 1.0 / packed_step_;
                 packed_.resize(n * dimensions_);
                 packed_norm_.resize(n);
                 const bool unsigned_codes = have_vnni();
@@ -113,7 +120,10 @@ public:
                     int norm = 0;
                     double residual = 0;
                     for (std::size_t d = 0; d < dimensions_; ++d) {
-                        const auto code = static_cast<std::int8_t>(std::lround(vector[d] / packed_step_));
+                        // The scale keeps rounded codes within [-127, 127].
+                        // Measure the residual against the code actually stored.
+                        const double scaled = vector[d] * inverse_step;
+                        const auto code = static_cast<std::int8_t>(scaled + std::copysign(0.5, scaled));
                         // VNNI reads the first operand as unsigned. Store
                         // code + 128 in its byte representation once.
                         packed_[row * dimensions_ + d] = unsigned_codes
@@ -143,7 +153,7 @@ public:
     }
 
     void query(const Vector& q, std::size_t limit, bool approximate, bool filtered,
-               const Predicate& filter, const IndexVisitor& visit,
+               bool materialize_vector, const Predicate& filter, const IndexVisitor& visit,
                const std::optional<IntegerEquality>& equality) const {
         if (limit == 0 || rows_.empty()) return;
         std::vector<double> query(dimensions_);
@@ -165,7 +175,9 @@ public:
         Row materialized;
         for (auto i = ordered.rbegin(); i != ordered.rend(); ++i) {
             const auto& row = rows_[i->row];
-            if (std::holds_alternative<Vector>(row[column_])) {
+            // When the projection only needs the supplied distance, leave
+            // the vector encoded. The visitor won't inspect that column.
+            if (!materialize_vector || std::holds_alternative<Vector>(row[column_])) {
                 if (!visit(row, i->distance)) break;
             } else {
                 if (materialized.empty()) {
@@ -324,26 +336,6 @@ private:
     static bool compact_enabled() {
         static const bool value = std::getenv("MVD_DISABLE_COMPACT_INDEX") == nullptr;
         return value;
-    }
-    static bool encode_half(float x, std::uint16_t& result) {
-        std::uint32_t bits;
-        std::memcpy(&bits, &x, sizeof bits);
-        const auto sign = static_cast<std::uint16_t>((bits >> 16) & 0x8000);
-        if ((bits & 0x7fffffffU) == 0) { result = sign; return true; }
-        const auto exponent = (bits >> 23) & 255;
-        // Only exact normal binary16 and signed zero. Other float32 values
-        // stay in their original representation; no rounding is performed.
-        if (exponent < 113 || exponent > 142 || (bits & 8191) != 0) return false;
-        result = static_cast<std::uint16_t>(sign | ((exponent - 112) << 10) | ((bits >> 13) & 1023));
-        return true;
-    }
-    static float decode_half(const char* data) {
-        const auto h = static_cast<unsigned char>(data[0])
-            | (static_cast<unsigned>(static_cast<unsigned char>(data[1])) << 8);
-        const auto exponent = (h >> 10) & 31;
-        const std::uint32_t bits = ((h & 0x8000U) << 16)
-            | (exponent ? ((exponent + 112) << 23) | ((h & 1023U) << 13) : 0U);
-        float value; std::memcpy(&value, &bits, sizeof value); return value;
     }
 #if MVD_X86
     __attribute__((target("avx,f16c")))
@@ -583,7 +575,8 @@ private:
     }
 
     static bool have_vnni() {
-        static const bool enabled = __builtin_cpu_supports("avxvnni");
+        static const bool enabled = __builtin_cpu_supports("avxvnni")
+            && std::getenv("MVD_DISABLE_VNNI") == nullptr;
         return enabled;
     }
 
@@ -750,6 +743,75 @@ private:
         }
     }
 
+    // These codes are signed on AVX2 machines. Make the row unsigned and
+    // apply its sign to the query. With |code| <= 127, each pair fits int16
+    // and maddubs cannot saturate. Accumulate across pairs in int32.
+    __attribute__((target("avx2"), always_inline))
+    static inline __m256i dot_lanes_avx2_128(const std::int8_t* p, __m256i q0,
+                                             __m256i q1, __m256i q2, __m256i q3) {
+        const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
+        const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 32));
+        const auto c = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 64));
+        const auto d = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 96));
+        const auto x = _mm256_maddubs_epi16(_mm256_abs_epi8(a), _mm256_sign_epi8(q0, a));
+        const auto y = _mm256_maddubs_epi16(_mm256_abs_epi8(b), _mm256_sign_epi8(q1, b));
+        const auto z = _mm256_maddubs_epi16(_mm256_abs_epi8(c), _mm256_sign_epi8(q2, c));
+        const auto w = _mm256_maddubs_epi16(_mm256_abs_epi8(d), _mm256_sign_epi8(q3, d));
+        const auto ones = _mm256_set1_epi16(1);
+        return _mm256_add_epi32(_mm256_add_epi32(_mm256_madd_epi16(x, ones), _mm256_madd_epi16(y, ones)),
+                               _mm256_add_epi32(_mm256_madd_epi16(z, ones), _mm256_madd_epi16(w, ones)));
+    }
+
+    template<bool Filtered>
+    __attribute__((target("avx2")))
+    void sweep_packed_avx2_128(const std::uint32_t* positions, std::size_t count,
+                               const std::int8_t* q, int norm, std::size_t capacity,
+                               std::vector<Prefilter>& buffer, PrefilterCutoff& cutoff) const {
+        const auto q0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q));
+        const auto q1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 32));
+        const auto q2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 64));
+        const auto q3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 96));
+        const auto query_norm = _mm_set1_epi32(norm);
+        std::size_t i = 0;
+        for (; i + 4 <= count; i += 4) {
+            const std::size_t r0 = Filtered ? positions[i]     : i;
+            const std::size_t r1 = Filtered ? positions[i + 1] : i + 1;
+            const std::size_t r2 = Filtered ? positions[i + 2] : i + 2;
+            const std::size_t r3 = Filtered ? positions[i + 3] : i + 3;
+            const auto a = dot_lanes_avx2_128(packed_.data() + r0 * 128, q0, q1, q2, q3);
+            const auto b = dot_lanes_avx2_128(packed_.data() + r1 * 128, q0, q1, q2, q3);
+            const auto c = dot_lanes_avx2_128(packed_.data() + r2 * 128, q0, q1, q2, q3);
+            const auto d = dot_lanes_avx2_128(packed_.data() + r3 * 128, q0, q1, q2, q3);
+            const auto halves = _mm256_hadd_epi32(_mm256_hadd_epi32(a, b), _mm256_hadd_epi32(c, d));
+            const auto dots = _mm_add_epi32(_mm256_castsi256_si128(halves),
+                                            _mm256_extracti128_si256(halves, 1));
+            const auto norms = Filtered
+                ? _mm_setr_epi32(packed_norm_[r0], packed_norm_[r1], packed_norm_[r2], packed_norm_[r3])
+                : _mm_loadu_si128(reinterpret_cast<const __m128i*>(packed_norm_.data() + i));
+            const auto squared = _mm_cvtepi32_ps(
+                _mm_sub_epi32(_mm_add_epi32(norms, query_norm), _mm_slli_epi32(dots, 1)));
+            unsigned matches = static_cast<unsigned>(
+                _mm_movemask_ps(_mm_cmple_ps(squared, _mm_set1_ps(cutoff.squared))));
+            if (matches == 0) continue;
+            std::array<float, 4> distances;
+            _mm_storeu_ps(distances.data(), squared);
+            while (matches) {
+                const unsigned lane = static_cast<unsigned>(__builtin_ctz(matches));
+                const auto row = Filtered ? positions[i + lane] : i + lane;
+                push(Prefilter::make(distances[lane], ids_[row], static_cast<std::uint32_t>(row)),
+                     capacity, buffer, cutoff);
+                matches &= matches - 1;
+            }
+        }
+        for (; i < count; ++i) {
+            const auto row = Filtered ? positions[i] : i;
+            const int dot = reduce_int(dot_lanes_avx2_128(packed_.data() + row * 128, q0, q1, q2, q3));
+            const float squared = static_cast<float>(packed_norm_[row] + norm - 2 * dot);
+            if (squared <= cutoff.squared)
+                push(Prefilter::make(squared, ids_[row], static_cast<std::uint32_t>(row)), capacity, buffer, cutoff);
+        }
+    }
+
     template<class EachEligible>
     bool packed_exact(const float* qf, const double* qd, std::size_t limit,
                       std::size_t capacity, bool all_rows, const EachEligible& each_eligible,
@@ -773,7 +835,8 @@ private:
             query_residual += delta * delta;
         }
         auto dot = packed_dot;
-        if (have_vnni()) {
+        const bool vnni = have_vnni();
+        if (vnni) {
             dot = packed_dot_vnni<>;
             if (dimensions_ == 128) dot = packed_dot_vnni<128>;
         }
@@ -808,11 +871,15 @@ private:
             buffer.clear();
             if (buffer.capacity() < window * 2 + 3) buffer.reserve(window * 2 + 3);
             PrefilterCutoff cutoff;
-            if (all_rows && dimensions_ == 128 && have_vnni()) {
-                sweep_packed_128(query.data(), norm + 2 * bias, window, buffer, cutoff);
-            } else if (positions && dimensions_ == 128 && have_vnni() && !positions->empty()) {
-                sweep_packed_rows_128(positions->data(), positions->size(), query.data(),
-                                      norm + 2 * bias, window, buffer, cutoff);
+            if (all_rows && dimensions_ == 128) {
+                if (vnni) sweep_packed_128(query.data(), norm + 2 * bias, window, buffer, cutoff);
+                else sweep_packed_avx2_128<false>(nullptr, rows_.size(), query.data(), norm,
+                                                 window, buffer, cutoff);
+            } else if (positions && dimensions_ == 128 && !positions->empty()) {
+                if (vnni) sweep_packed_rows_128(positions->data(), positions->size(), query.data(),
+                                                norm + 2 * bias, window, buffer, cutoff);
+                else sweep_packed_avx2_128<true>(positions->data(), positions->size(), query.data(),
+                                                norm, window, buffer, cutoff);
             } else {
                 each_eligible([&](std::size_t row) {
                     const int squared = packed_norm_[row] + norm - 2 *

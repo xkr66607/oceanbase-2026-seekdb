@@ -46,16 +46,17 @@ std::string lower(std::string s) {
 }
 
 // Clinger's fast path for a plain decimal literal, restricted to the inputs
-// whose float result can be proved to be the correctly rounded one. A value is
-// accepted only when the mantissa and the power of ten are both exact in
-// double (at most 19 digits, |exponent| <= 22), so one IEEE operation already
-// yields the correctly rounded double; the float conversion then cannot suffer
-// double rounding because the intermediate is not a float rounding midpoint.
-// Everything else - signs, odd grammar, subnormals, huge exponents - is left to
-// std::from_chars, which stays the reference parser.
+// whose float result can be proved to be the correctly rounded one.
+// The mantissa is exact in double. Multiplying by a rounded reciprocal has
+// at most two double ULPs of error. Reject values within four ULPs of an
+// FP32 midpoint, so rounding the fast result cannot cross that boundary.
+// std::from_chars handles the excluded cases.
 bool plain_coordinate(const char*& cursor, const char* end, float& value) {
     static constexpr double powers[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
                                        1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+    static constexpr double inverse[] = {
+        1e0, 1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9, 1e-10, 1e-11,
+        1e-12, 1e-13, 1e-14, 1e-15, 1e-16, 1e-17, 1e-18, 1e-19, 1e-20, 1e-21, 1e-22};
     const char* at = cursor;
     const bool negative = at != end && *at == '-';
     at += negative;
@@ -79,6 +80,36 @@ bool plain_coordinate(const char*& cursor, const char* end, float& value) {
     int exponent = 0;
     if (at != end && *at == '.') {
         ++at;
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+        // Appending eight digits keeps this mantissa within the 19-digit cap.
+        if (digits <= 11 && end - at >= 8) {
+            std::uint64_t bytes;
+            std::memcpy(&bytes, at, sizeof bytes);
+            constexpr std::uint64_t nibbles = 0x0f0f0f0f0f0f0f0fULL;
+            const auto low = bytes & nibbles;
+            const auto high = ((bytes >> 4) ^ 0x0303030303030303ULL) & nibbles;
+            // ASCII digits have high nibble 3 and low nibble at most 9.
+            // The sums set the top bit of each invalid byte without carrying.
+            const auto bad = ((high + 0x7f7f7f7f7f7f7f7fULL) | (low + 0x7676767676767676ULL))
+                             & 0x8080808080808080ULL;
+            const auto count = bad ? static_cast<unsigned>(__builtin_ctzll(bad)) / 8 : 8U;
+            if (count != 0) {
+                static constexpr std::uint32_t decimal[] = {
+                    1U, 10U, 100U, 1000U, 10000U, 100000U, 1000000U, 10000000U, 100000000U};
+                // Shift away non-digits and pad the start with zero digits.
+                // Fold single digits into pairs, pairs into groups of four,
+                // then the two groups into one base-ten integer.
+                auto block = low << ((8 - count) * 8);
+                block = (block * 10 + (block >> 8)) & 0x00ff00ff00ff00ffULL;
+                block = (block * 100 + (block >> 16)) & 0x0000ffff0000ffffULL;
+                mantissa = mantissa * decimal[count]
+                    + static_cast<std::uint32_t>(block * 10000 + (block >> 32));
+                digits += count;
+                exponent -= static_cast<int>(count);
+                at += count;
+            }
+        }
+#endif
         while (at != end) {
             digit = static_cast<unsigned>(*at) - '0';
             if (digit > 9u) break;
@@ -115,22 +146,17 @@ bool plain_coordinate(const char*& cursor, const char* end, float& value) {
         exponent += negative_exponent ? -extra : extra;
     }
     if (mantissa > (std::uint64_t{1} << 53) || exponent < -22 || exponent > 22) return false;
-    double exact = static_cast<double>(mantissa);
-    if (exponent > 0) exact *= powers[exponent];
-    else if (exponent < 0) exact /= powers[-exponent];
-    constexpr double smallest_normal = 1.1754943508222875e-38;
-    if (!(exact >= smallest_normal)) return false;
+    // A nonzero accepted magnitude is between 1e-22 and 9.01e37, so it
+    // is normal and finite in both formats. Zero retains its original sign.
+    const double scaled = static_cast<double>(mantissa)
+        * (exponent < 0 ? inverse[-exponent] : powers[exponent]);
     std::uint64_t bits = 0;
-    static_assert(sizeof bits == sizeof exact, "double is 64 bit");
-    std::memcpy(&bits, &exact, sizeof bits);
-    // The only double that can round to a different float than the decimal is
-    // one that sits exactly on a float midpoint, and those carry exactly 25
-    // significant bits. Every other double is at least one double ulp away from
-    // any midpoint, which no half-ulp rounding can cross.
-    const auto significand = (std::uint64_t{1} << 52) | (bits & ((std::uint64_t{1} << 52) - 1));
-    if (53 - static_cast<unsigned>(__builtin_ctzll(significand)) == 25) return false;
-    const float rounded = static_cast<float>(exact);
-    if (!std::isfinite(rounded)) return false;
+    static_assert(sizeof bits == sizeof scaled, "double is 64 bit");
+    std::memcpy(&bits, &scaled, sizeof bits);
+    constexpr std::uint64_t midpoint = std::uint64_t{1} << 28;
+    const auto low = bits & (2 * midpoint - 1);
+    if (low - (midpoint - 4) <= 8) return false;
+    const float rounded = static_cast<float>(scaled);
     value = negative ? -rounded : rounded;
     cursor = at;
     return true;
@@ -1173,10 +1199,14 @@ private:
                 if (const auto* value = std::get_if<std::int64_t>(&filters[0].value))
                     equality = IntegerEquality{filters[0].column, *value};
             }
+            bool materialize_vector = false;
             std::vector<bool> same_distance;
             same_distance.reserve(projection.size());
-            for (const auto& e : projection)
-                same_distance.push_back(e.column == key.column && e.query == key.query);
+            for (const auto& e : projection) {
+                const bool reuse = e.column == key.column && e.query == key.query;
+                same_distance.push_back(reuse);
+                materialize_vector |= e.column == key.column && !reuse;
+            }
 
             std::uint64_t count = 0;
             Row values;
@@ -1191,7 +1221,7 @@ private:
                 return true;
             };
             if (db_.scan_vector_index(s, key.column, *key.query, static_cast<std::size_t>(*limit),
-                    approximate_, !filters.empty(),
+                    approximate_, !filters.empty(), materialize_vector,
                     [&](const Row& row) { return matches(filters, row); }, emit, equality)) {
                 if (count == 0) result_header(projection);
                 out_.end(count);

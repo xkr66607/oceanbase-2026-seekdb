@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+import zlib
 
 EXE: Path
 ARTIFACTS: Path
@@ -80,6 +81,61 @@ def f32(x: float) -> float:
 class MiniVectorDBTest(unittest.TestCase):
     def setUp(self) -> None:
         self.data = ARTIFACTS / self._testMethodName
+
+    def test_mixed_journal_vector_widths_survive_restart_and_crash(self):
+        env = dict(os.environ)
+        env.pop("MVD_DISABLE_JOURNAL_COMPACT", None)
+        old_env = dict(env, MVD_DISABLE_JOURNAL_COMPACT="1")
+        compact = [-0.0, 0.5] * 16
+        raw = [0.5] * 31 + [0.1]
+        with JsonSession(self.data, env=old_env) as db:
+            self.assertTrue(db.execute("CREATE TABLE t (id BIGINT PRIMARY KEY,e VECTOR(32));")["ok"])
+            self.assertTrue(db.execute(f"INSERT INTO t VALUES (1,{json.dumps(compact)});")["ok"])
+            db.shutdown()
+
+        with JsonSession(self.data, env=env) as db:
+            self.assertTrue(db.execute("BEGIN;")["ok"])
+            self.assertTrue(db.execute(f"INSERT INTO t VALUES (2,{json.dumps(compact)}),(3,{json.dumps(raw)});")["ok"])
+            self.assertTrue(db.execute("COMMIT;")["ok"])
+            # Also leave an uncommitted packed record before killing the process.
+            self.assertTrue(db.execute("BEGIN;")["ok"])
+            self.assertTrue(db.execute(f"UPDATE t SET e={json.dumps(compact)} WHERE id=3;")["ok"])
+
+        with JsonSession(self.data, env=env) as db:
+            got = db.execute("SELECT id,e FROM t ORDER BY id;")["rows"]
+            self.assertEqual([r[0] for r in got], [1, 2, 3])
+            for (_, result), expected in zip(got, (compact, compact, raw)):
+                # The JSON reader may coerce -0 to int. Check its sign in the frame below.
+                self.assertEqual(list(map(f32, result)), list(map(f32, expected)))
+            query = json.dumps([0] * 32)
+            other = json.dumps([1] * 32)
+            rank = f"L2_DISTANCE(e,{query})"
+            light = f"SELECT id,{rank} AS d FROM t ORDER BY d LIMIT 3;"
+            projected = f"SELECT id,e,{rank} AS d,L2_DISTANCE(e,{other}) AS other FROM t ORDER BY d LIMIT 3;"
+            before = [db.execute(sql)["rows"] for sql in (light, projected)]
+            self.assertEqual([row[0] for row in before[0]], [1, 2, 3])
+            self.assertEqual([[row[0], row[2]] for row in before[1]], before[0])
+            self.assertTrue(db.execute("BEGIN;")["ok"])
+            for sql, expected in zip((light, projected), before):
+                self.assertEqual(db.execute(sql)["rows"], expected)
+            self.assertTrue(db.execute("ROLLBACK;")["ok"])
+            db.shutdown()
+
+        journal = (self.data / "journal.mvd").read_bytes()
+        offset = 0
+        puts = []
+        while offset < len(journal):
+            magic, kind, size, checksum = struct.unpack_from("<4sBII", journal, offset)
+            payload = journal[offset + 13:offset + 13 + size]
+            self.assertEqual(magic, b"MVD1")
+            self.assertEqual(len(payload), size)
+            self.assertEqual(zlib.crc32(bytes([kind]) + payload), checksum)
+            if kind in (2, 5):
+                puts.append((kind, size, payload))
+            offset += size + 13
+        self.assertEqual([entry[0] for entry in puts], [2, 5, 2])
+        self.assertEqual([entry[1] for entry in puts], [141, 77, 141])
+        self.assertEqual(struct.unpack_from("<H", puts[1][2], 13)[0], 0x8000)
 
     def test_multiline_unicode_and_reopen(self):
         self.assertEqual(batch(self.data,
@@ -613,6 +669,40 @@ class MiniVectorDBTest(unittest.TestCase):
                         kind, got_id, got_distance = line.split("\t")
                         self.assertEqual((kind, int(got_id)), ("ROW", ident))
                         self.assertEqual(float(got_distance), distance)
+
+    def test_packed_128_ties_and_partial_filtered_groups(self):
+        rng = random.Random(128041)
+        query = [1.0 if d % 3 == 0 else -1.0 for d in range(128)]
+        rows = {}
+        for i in range(37):
+            ident = i - 19 if i != 36 else (1 << 62) + 1
+            vec = [rng.randrange(-4, 5) / 4 for _ in query]
+            if i in (0, 36):
+                vec = query.copy()
+            rows[ident] = (i % 2, vec)
+
+        def literal(v):
+            return "[" + ",".join(map(str, v)) + "]"
+
+        batch(self.data,
+              "CREATE TABLE p (id BIGINT PRIMARY KEY, g BIGINT, e VECTOR(128));",
+              "INSERT INTO p VALUES " + ",".join(
+                  f"({k},{g},{literal(v)})" for k, (g, v) in reversed(rows.items())) + ";",
+              "CREATE VECTOR INDEX ix ON p(e);")
+        for group in (None, 0, 1, 9):
+            where = "" if group is None else f" WHERE g={group}"
+            oracle = sorted((math.sqrt(sum((x - y) ** 2 for x, y in zip(vec, query))), key)
+                            for key, (g, vec) in rows.items()
+                            if group is None or g == group)
+            for k in (1, 10, 23):
+                lines = batch(self.data, f"SELECT id,L2_DISTANCE(e,{literal(query)}) AS d "
+                                         f"FROM p{where} ORDER BY d LIMIT {k};")
+                got = []
+                for line in lines:
+                    if line.startswith("ROW\t"):
+                        _, key, distance = line.split("\t")
+                        got.append((float(distance), int(key)))
+                self.assertEqual(got, oracle[:k])
 
     def test_near_tie_order_matches_evaluator_emulation(self):
         # Every vector starts with 1.0 and the remaining coordinates contribute
@@ -1171,10 +1261,10 @@ def json_command(directory: Path, *args: str) -> list[str]:
 class JsonSession:
     """Minimal JSONL client mirroring the official checker's request pattern."""
 
-    def __init__(self, directory: Path, *args: str, preexec_fn=None):
+    def __init__(self, directory: Path, *args: str, preexec_fn=None, env=None):
         self.process = subprocess.Popen(
             json_command(directory, *args), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, encoding="utf-8", preexec_fn=preexec_fn)
+            stderr=subprocess.PIPE, encoding="utf-8", preexec_fn=preexec_fn, env=env)
         self.sequence = 0
         ready = self.process.stdout.readline().rstrip("\r\n")
         if ready != '{"type":"ready"}':

@@ -25,7 +25,63 @@ namespace {
 constexpr std::uint32_t max_frame = 64U * 1024U * 1024U;
 constexpr std::size_t header_size = 13;
 constexpr char magic[] = "MVD1";
-enum class Record : unsigned char { Schema = 1, Put, Erase, Commit };
+enum class Record : unsigned char { Schema = 1, Put, Erase, Commit, HalfPut };
+
+bool journal_f16c() {
+#if MVD_X86
+    static const bool available = __builtin_cpu_supports("avx") && __builtin_cpu_supports("f16c")
+        && std::getenv("MVD_DISABLE_F16C_CODEC") == nullptr;
+    return available;
+#else
+    return false;
+#endif
+}
+
+#if MVD_X86
+__attribute__((target("avx,f16c")))
+bool pack_half_groups(const float* v, char* out, std::size_t count) {
+    for (std::size_t i = 0; i < count; i += 8) {
+        const auto original = _mm256_loadu_ps(v + i);
+        const auto half = _mm256_cvtps_ph(original, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+        const auto magnitude = _mm_and_si128(half, _mm_set1_epi16(0x7fff));
+        const auto subnormal = _mm_andnot_si128(_mm_cmpeq_epi16(magnitude, _mm_setzero_si128()),
+                                              _mm_cmplt_epi16(magnitude, _mm_set1_epi16(0x0400)));
+        if (_mm_movemask_epi8(subnormal)
+            || _mm256_movemask_ps(_mm256_cmp_ps(original, _mm256_cvtph_ps(half), _CMP_EQ_OQ)) != 255)
+            return false;
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out + i * 2), half);
+    }
+    return true;
+}
+
+__attribute__((target("avx,f16c")))
+void unpack_half_groups(const char* data, float* out, std::size_t count) {
+    for (std::size_t i = 0; i < count; i += 8) {
+        const auto half = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + i * 2));
+        _mm256_storeu_ps(out + i, _mm256_cvtph_ps(half));
+    }
+}
+#endif
+
+bool append_half(std::string& out, const Vector& values) {
+    const auto start = out.size();
+    out.resize(start + values.size() * 2);
+    auto* bytes = out.data() + start;
+    std::size_t i = 0;
+#if MVD_X86
+    if (journal_f16c()) {
+        i = values.size() / 8 * 8;
+        if (!pack_half_groups(values.data(), bytes, i)) return false;
+    }
+#endif
+    for (; i < values.size(); ++i) {
+        std::uint16_t half;
+        if (!encode_half(values[i], half)) return false;
+        bytes[i * 2] = static_cast<char>(half);
+        bytes[i * 2 + 1] = static_cast<char>(half >> 8);
+    }
+    return true;
+}
 
 bool little_endian() {
     const std::uint16_t one = 1;
@@ -72,7 +128,30 @@ public:
         offset_ += n;
         return s;
     }
-    Vector vec(std::uint32_t dimension) {
+    std::string half_bytes(std::uint32_t dimension) {
+        const auto bytes = std::size_t(dimension) * 2;
+        require(bytes);
+        std::string encoded(data_.substr(offset_, bytes));
+        offset_ += bytes;
+        return encoded;
+    }
+    Vector vec(std::uint32_t dimension, bool half = false) {
+        if (half) {
+            const auto bytes = std::size_t(dimension) * 2;
+            require(bytes);
+            const auto* data = data_.data() + offset_;
+            Vector v(dimension);
+            std::size_t i = 0;
+#if MVD_X86
+            if (journal_f16c()) {
+                i = v.size() / 8 * 8;
+                unpack_half_groups(data, v.data(), i);
+            }
+#endif
+            for (; i < v.size(); ++i) v[i] = decode_half(data + i * 2);
+            offset_ += bytes;
+            return v;
+        }
         const auto bytes = std::size_t(dimension) * sizeof(float);
         require(bytes);
         Vector v(dimension);
@@ -144,6 +223,7 @@ std::uint32_t crc32(Record kind, std::string_view bytes) {
 struct Location {
     std::uint64_t offset;
     std::uint32_t size;
+    bool half = false;
 };
 
 class Journal {
@@ -190,7 +270,7 @@ public:
     Location append(Record type, const std::string& payload) {
         if (payload.size() > max_frame) throw SqlError("TOO_LARGE", "record exceeds the journal limit");
         const auto n = static_cast<std::uint32_t>(payload.size());
-        const auto location = Location{end_ + header_size, n};
+        const auto location = Location{end_ + header_size, n, type == Record::HalfPut};
         pending_.append(magic, 4);
         pending_.push_back(static_cast<char>(type));
         put32(pending_, n);
@@ -406,7 +486,7 @@ std::string encode_key(const Schema& s, std::int64_t id) {
     return b;
 }
 
-void encode_row(std::string& b, const Schema& s, std::int64_t id, const Row& row) {
+bool encode_row_as(std::string& b, const Schema& s, std::int64_t id, const Row& row, bool half) {
     b.clear();
     put_string(b, s.name);
     put64(b, static_cast<std::uint64_t>(id));
@@ -417,7 +497,9 @@ void encode_row(std::string& b, const Schema& s, std::int64_t id, const Row& row
         case Kind::Varchar: put_string(b, std::get<std::string>(row[i])); break;
         case Kind::Vector: {
             const auto& vector = std::get<Vector>(row[i]);
-            if (little_endian()) {
+            if (half) {
+                if (!append_half(b, vector)) return false;
+            } else if (little_endian()) {
                 b.append(reinterpret_cast<const char*>(vector.data()), vector.size() * sizeof(float));
             } else {
                 for (float x : vector) {
@@ -430,9 +512,21 @@ void encode_row(std::string& b, const Schema& s, std::int64_t id, const Row& row
         }
         }
     }
+    return true;
 }
 
-Row decode_row(const Schema& s, std::string_view bytes) {
+Record encode_row(std::string& b, const Schema& s, std::int64_t id, const Row& row) {
+    static const bool compact = std::getenv("MVD_DISABLE_JOURNAL_COMPACT") == nullptr;
+    if (compact && std::any_of(s.columns.begin(), s.columns.end(),
+                              [](const Column& c) { return c.kind == Kind::Vector && c.size >= 32; })
+        && encode_row_as(b, s, id, row, true))
+        return Record::HalfPut;
+    encode_row_as(b, s, id, row, false);
+    return Record::Put;
+}
+
+Row decode_row(const Schema& s, std::string_view bytes, bool half,
+               std::size_t snapshot_column = std::numeric_limits<std::size_t>::max()) {
     Decoder d(bytes);
     if (d.str() != s.name) throw std::runtime_error("journal row belongs to a different table");
     const auto id = d.i64();
@@ -446,7 +540,10 @@ Row decode_row(const Schema& s, std::string_view bytes) {
         switch (s.columns[i].kind) {
         case Kind::Bigint: row.emplace_back(d.i64()); break;
         case Kind::Varchar: row.emplace_back(d.str()); break;
-        case Kind::Vector: row.emplace_back(d.vec(s.columns[i].size)); break;
+        case Kind::Vector:
+            if (half && snapshot_column == i) row.emplace_back(d.half_bytes(s.columns[i].size));
+            else row.emplace_back(d.vec(s.columns[i].size, half));
+            break;
         }
     }
     d.finish();
@@ -503,7 +600,7 @@ struct Database::Impl {
         auto index = std::make_unique<VectorIndex>(static_cast<std::size_t>(col - s.columns.begin()), s.primary);
         bool fits = true;
         const auto budget = index_budget - index_bytes;
-        scan_snapshot(s, [&](Row&& row) {
+        scan_snapshot(s, index->column(), [&](Row&& row) {
             fits = index->add(std::move(row), budget);
             return fits;
         });
@@ -530,7 +627,9 @@ struct Database::Impl {
             if (row != changes->second.end()) return row->second.has_value();
         }
         const auto table = tables.find(name);
-        return table != tables.end() && table->second.rows.count(id) != 0;
+        if (table == tables.end()) return false;
+        const auto& committed = table->second.rows;
+        return !committed.empty() && id <= committed.rbegin()->first && committed.count(id) != 0;
     }
 
     void apply(Delta&& delta) {
@@ -542,7 +641,8 @@ struct Database::Impl {
             invalidate_index(name);
             auto& rows = tables.at(name).rows;
             for (const auto& [id, loc] : changes) {
-                if (loc) rows.insert_or_assign(id, *loc);
+                // Ascending primary keys can be appended with the end hint.
+                if (loc) rows.insert_or_assign(rows.end(), id, *loc);
                 else rows.erase(id);
             }
         }
@@ -597,7 +697,7 @@ struct Database::Impl {
             Decoder h(header.substr(5));
             const auto length = h.u32();
             const auto checksum = h.u32();
-            const Location loc{pos + header_size, length};
+            const Location loc{pos + header_size, length, type == Record::HalfPut};
             if (length > max_frame || length > journal.end() - loc.offset) break;
             const auto payload = journal.window(loc.offset, length);
             if (crc32(type, payload) != checksum) break;
@@ -612,11 +712,12 @@ struct Database::Impl {
                 break;
             }
             case Record::Put:
+            case Record::HalfPut:
             case Record::Erase: {
                 const auto name = d.str();
                 const auto id = d.i64();
                 if (type == Record::Erase) d.finish();
-                delta.rows[name].insert_or_assign(id, type == Record::Put ? std::optional<Location>(loc) : std::nullopt);
+                delta.rows[name].insert_or_assign(id, type == Record::Erase ? std::nullopt : std::optional<Location>(loc));
                 break;
             }
             case Record::Commit:
@@ -653,7 +754,7 @@ struct Database::Impl {
                 if (a != current.end() && a->first == b->first) ++a;
                 loc = b++->second;
             }
-            if (loc && !visit(decode_row(s, journal.read(loc->offset, loc->size)))) break;
+            if (loc && !visit(decode_row(s, journal.read(loc->offset, loc->size), loc->half))) break;
         }
     }
 
@@ -669,7 +770,7 @@ struct Database::Impl {
     // turning into a few dozen, which is where most of the query phase's
     // preparation I/O was going. Any other layout keeps the original path, so
     // unordered primary keys lose nothing.
-    void scan_snapshot(const Schema& s, const Visitor& visit) {
+    void scan_snapshot(const Schema& s, std::size_t index_column, const Visitor& visit) {
         const auto t = tables.find(s.name);
         if (t == tables.end() || transaction.rows.count(s.name) != 0) {
             scan(s, visit);
@@ -684,9 +785,11 @@ struct Database::Impl {
             }
             previous = entry.second.offset;
         }
+        const auto snapshot_column = VectorIndex::compact_snapshot_enabled()
+            ? index_column : std::numeric_limits<std::size_t>::max();
         for (const auto& entry : rows) {
             const auto& loc = entry.second;
-            if (!visit(decode_row(s, journal.window(loc.offset, loc.size)))) break;
+            if (!visit(decode_row(s, journal.window(loc.offset, loc.size), loc.half, snapshot_column))) break;
         }
     }
 };
@@ -737,8 +840,8 @@ std::uint64_t Database::insert(const std::string& name, std::vector<Row> rows) {
             const auto id = std::get<std::int64_t>(row[s.primary]);
             const auto [edit, inserted] = edits.try_emplace(id, Location{});
             if (!inserted || impl_->contains(name, id)) throw SqlError("DUPLICATE_KEY", "duplicate primary key");
-            encode_row(payload, s, id, row);
-            edit->second = impl_->journal.append(Record::Put, payload);
+            const auto type = encode_row(payload, s, id, row);
+            edit->second = impl_->journal.append(type, payload);
         }
         return rows.size();
     });
@@ -755,8 +858,8 @@ std::uint64_t Database::update(const std::string& name, const Predicate& predica
             if (predicate(row)) {
                 const auto id = std::get<std::int64_t>(row[s.primary]);
                 for (const auto& [column, value] : assignments) row[column] = value;
-                encode_row(payload, s, id, row);
-                edits.emplace(id, impl_->journal.append(Record::Put, payload));
+                const auto type = encode_row(payload, s, id, row);
+                edits.emplace(id, impl_->journal.append(type, payload));
             }
             return true;
         });
@@ -785,11 +888,12 @@ void Database::scan(const Schema& s, const Visitor& visit) { impl_->scan(s, visi
 const std::filesystem::path& Database::directory() const { return impl_->journal.directory(); }
 
 bool Database::scan_vector_index(const Schema& s, std::size_t column, const Vector& query, std::size_t limit,
-                                 bool approximate, bool filtered, const Predicate& filter,
+                                 bool approximate, bool filtered, bool materialize_vector, const Predicate& filter,
                                  const IndexVisitor& visit, const std::optional<IntegerEquality>& equality) {
     auto* index = impl_->load_index(s);
     if (!index || index->column() != column) return false;
-    index->query(query, limit, approximate && !s.vector_index.empty(), filtered, filter, visit, equality);
+    index->query(query, limit, approximate && !s.vector_index.empty(), filtered, materialize_vector,
+                 filter, visit, equality);
     return true;
 }
 

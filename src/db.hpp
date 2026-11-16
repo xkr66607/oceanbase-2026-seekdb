@@ -62,7 +62,7 @@ public:
     void scan(const Schema& schema, const Visitor& visit);
     const std::filesystem::path& directory() const;
     bool scan_vector_index(const Schema& schema, std::size_t column, const Vector& query,
-                           std::size_t limit, bool approximate, bool filtered,
+                           std::size_t limit, bool approximate, bool filtered, bool materialize_vector,
                            const Predicate& filter, const IndexVisitor& visit,
                            const std::optional<IntegerEquality>& equality);
     void begin();
