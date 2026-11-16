@@ -480,15 +480,8 @@ struct Database::Impl {
     std::map<std::string, Table> tables;
     Delta transaction;
     std::optional<std::uint64_t> begin_offset;
-    // Disposable in-memory snapshot budget shared by every indexed table. The
-    // journal stays authoritative, so exceeding this only falls back to the
-    // disk scan. One row is charged sizeof(Row) twice, capacity*sizeof(Value),
-    // dim*4 bytes for the row's own vector plus dim*8 for the double coordinate
-    // arena, and 16 bytes for the primary-key mirror and running sum. Measured
-    // at 128 dimensions: 1168 B/row for the two-column repro table (~57k rows)
-    // and 1224 B/row for a three-column table (~54k rows). The official
-    // container limit still needs the public problem package to confirm this
-    // ceiling.
+    // VectorIndex charges rows, coordinate arrays and auxiliary lookups against
+    // this shared snapshot budget. An index that exceeds it uses the journal scan.
     static constexpr std::size_t index_budget = 64 * 1024 * 1024;
     std::map<std::string, std::unique_ptr<VectorIndex>> indexes;
     std::size_t index_bytes = 0;

@@ -17,10 +17,10 @@ for dim in (2,12,32,128,256):
    def sql(s):
     global ident
     ident+=1;p.stdin.write(json.dumps({'id':ident,'op':'execute','sql':s})+'\n');p.stdin.flush();r=json.loads(p.stdout.readline());assert r.get('ok'),r;return r
-   sql(f'CREATE TABLE t(id BIGINT PRIMARY KEY,e VECTOR({dim}));')
+   sql(f'CREATE TABLE t(id BIGINT PRIMARY KEY,g BIGINT,e VECTOR({dim}));')
    items=list(rows.items())
    for start in range(0,len(items),100):
-    sql('INSERT INTO t VALUES '+','.join(f'({i},{json.dumps(v)})' for i,v in items[start:start+100])+';')
+    sql('INSERT INTO t VALUES '+','.join(f'({i},{i%2},{json.dumps(v)})' for i,v in items[start:start+100])+';')
    sql('CREATE VECTOR INDEX ix ON t(e);')
    for stage in range(2):
     for qi in range(10):
@@ -31,13 +31,15 @@ for dim in (2,12,32,128,256):
       for a,b in zip(v,q):
        delta=a-b;total+=delta*delta
       return math.sqrt(total)
-     expected=sorted((dist(v),i) for i,v in rows.items())[:k]
-     query=f'SELECT id,L2_DISTANCE(e,{json.dumps(q)}) AS d FROM t ORDER BY d LIMIT {k};'
-     got=sql(query)['rows']
-     assert [r[0] for r in got]==[i for d,i in expected],(dim,kind,stage,qi,got[:2],expected[:2])
-     assert all(struct.pack('<d',r[1])==struct.pack('<d',d) for r,(d,i) in zip(got,expected)),(dim,kind,'distance bits')
-     sql('BEGIN;');assert sql(query)['rows']==got;sql('ROLLBACK;')
-     cases+=1
+     for group in (None,qi%2):
+      expected=sorted((dist(v),i) for i,v in rows.items() if group is None or i%2==group)[:k]
+      where='' if group is None else f' WHERE g={group}'
+      query=f'SELECT id,L2_DISTANCE(e,{json.dumps(q)}) AS d FROM t{where} ORDER BY d LIMIT {k};'
+      got=sql(query)['rows']
+      assert [r[0] for r in got]==[i for d,i in expected],(dim,kind,stage,qi,group,got[:2],expected[:2])
+      assert all(struct.pack('<d',r[1])==struct.pack('<d',d) for r,(d,i) in zip(got,expected)),(dim,kind,group,'distance bits')
+      sql('BEGIN;');assert sql(query)['rows']==got;sql('ROLLBACK;')
+      cases+=1
     if stage==0:
      sql('DELETE FROM t WHERE id=-512;');del rows[-512]
      sql('UPDATE t SET e='+json.dumps([f32(.125)]*dim)+' WHERE id=0;');rows[0]=[f32(.125)]*dim

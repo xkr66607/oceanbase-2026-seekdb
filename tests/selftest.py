@@ -379,6 +379,32 @@ class MiniVectorDBTest(unittest.TestCase):
                          ["7", "9", "0", "1", "2", "3"])
 
 
+    def test_large_index_filters_preserve_ties(self):
+        last_id = 17013
+        with JsonSession(self.data) as session:
+            session.execute("CREATE TABLE t (id BIGINT PRIMARY KEY, g BIGINT, e VECTOR(2));")
+            rows = ",".join(f"({i},{4 if i == last_id else i % 3},[{1 if i % 2 else -1},0])"
+                            for i in range(last_id, -1, -1))
+            session.execute("INSERT INTO t VALUES " + rows + ";")
+            session.execute("CREATE VECTOR INDEX ix ON t(e);")
+            session.shutdown()
+
+        with JsonSession(self.data) as session:
+            queries = {
+                f"id={last_id}": [[last_id, 1]],
+                "g=1": [[i, 1] for i in range(1, 31, 3)],
+                "g=4": [[last_id, 1]],
+                "g=5": [],
+            }
+            for condition, expected in queries.items():
+                sql = ("SELECT id,L2_DISTANCE(e,[0,0]) AS d FROM t WHERE " + condition
+                       + " ORDER BY d LIMIT 10;")
+                self.assertEqual(session.execute(sql)["rows"], expected)
+                session.execute("BEGIN;")
+                self.assertEqual(session.execute(sql)["rows"], expected)
+                session.execute("ROLLBACK;")
+            session.shutdown()
+
     def test_exact_topk_survives_float_prefilter_range(self):
         # At both extremes the float32 squared distances collapse to one value.
         # More than two prefilter buffers of rows force an actual truncation.

@@ -65,8 +65,11 @@ public:
             if (auto* text = std::get_if<std::string>(&v)) bytes += text->capacity() + 1;
             if (auto* vec = std::get_if<Vector>(&v)) bytes += vec->capacity() * sizeof(float);
         }
+        // Reserve space for growing row and equality-position arrays, plus
+        // the small equality map and the decode scratch vectors.
         bytes += sizeof(Row) + 2 * sizeof(std::uint32_t);
-        if (rows_.empty()) bytes += std::max<std::size_t>(4096, dimension * sizeof(float) * 4);
+        if (rows_.empty()) bytes += equality_map_budget + ((row.size() + 63) / 64) * 8
+            + std::max<std::size_t>(4096, dimension * sizeof(float) * 4);
         bytes += dimension * sizeof(float) + sizeof(std::int64_t);
         if (bytes > budget - bytes_) return false;
         bytes_ += bytes;
@@ -149,7 +152,7 @@ public:
         if (approximate) {
             search(0, rows_.size(), 0, query.data(), limit, 1.01, filter, best);
         } else if (!filtered && !blocks_.empty()) {
-            block_exact(query.data(), limit, filter, best);
+            block_exact(query.data(), limit, best);
         } else {
             exact_scan(q.data(), query.data(), limit, filtered, filter, best, equality);
         }
@@ -180,6 +183,8 @@ public:
 private:
     struct Candidate;
     static constexpr std::size_t block_size = 64;
+    static constexpr std::size_t equality_max_keys = 32;
+    static constexpr std::size_t equality_map_budget = 4096;
     struct Block {
         std::size_t begin, end;
         std::int64_t min_id;
@@ -249,8 +254,8 @@ private:
         }
     }
 
-    void block_exact(const double* q, std::size_t limit, const Predicate& filter,
-                     std::priority_queue<Candidate>& best) const {
+    void block_exact(const double* q, std::size_t limit, std::priority_queue<Candidate>& best,
+                     const std::vector<std::uint32_t>* positions = nullptr) const {
         struct Bound { double distance; std::int64_t id; std::size_t block; };
         std::vector<Bound> order;
         order.reserve(blocks_.size());
@@ -273,10 +278,15 @@ private:
             if (best.size() == limit && (bound.distance > best.top().distance
                 || (bound.distance == best.top().distance && bound.id >= best.top().id))) break;
             const auto& block = blocks_[bound.block];
-            for (auto row = block.begin; row < block.end; ++row) {
-                if (!filter(rows_[row])) continue;
+            const auto visit = [&](std::size_t row) {
                 const auto distance = block.constant ? bound.distance : distance_of(vector_at(row), q);
                 offer({distance, ids_[row], row}, limit, best);
+            };
+            if (positions) {
+                auto row = std::lower_bound(positions->begin(), positions->end(), block.begin);
+                for (; row != positions->end() && *row < block.end; ++row) visit(*row);
+            } else {
+                for (auto row = block.begin; row < block.end; ++row) visit(row);
             }
         }
     }
@@ -377,6 +387,9 @@ private:
     // Bit-for-bit the same summation the SQL evaluator performs: ascending
     // dimension order, one double subtraction and one multiply-add per term.
     double distance_of(const Vector& vector, const double* q) const {
+#if MVD_X86
+        if (vector.size() >= 16 && have_avx2()) return distance_avx2(vector.data(), q, vector.size());
+#endif
         double squared = 0;
         for (std::size_t d = 0; d < vector.size(); ++d) {
             const double delta = static_cast<double>(vector[d]) - q[d];
@@ -473,18 +486,20 @@ private:
     // Build a bounded lookup for one low-cardinality integer column in this
     // committed snapshot. A new snapshot starts with an empty lookup.
     const std::vector<std::uint32_t>* matching_positions(const IntegerEquality& key) const {
+        if (key.column == primary_ && rows_.size() > equality_max_keys) return nullptr;
         if (!equality_column_) {
-            equality_column_ = key.column;
-            if (rows_.size() <= 16384) {
-                for (std::size_t row = 0; row < rows_.size(); ++row) {
-                    auto& positions = equality_rows_[std::get<std::int64_t>(rows_[row][key.column])];
-                    if (equality_rows_.size() > 32) {
-                        equality_rows_.clear();
-                        break;
-                    }
-                    positions.push_back(static_cast<std::uint32_t>(row));
+            if (!equality_rejected_.empty() && equality_rejected_[key.column]) return nullptr;
+            for (std::size_t row = 0; row < rows_.size(); ++row) {
+                auto& positions = equality_rows_[std::get<std::int64_t>(rows_[row][key.column])];
+                if (equality_rows_.size() > equality_max_keys) {
+                    equality_rows_.clear();
+                    if (equality_rejected_.empty()) equality_rejected_.resize(rows_.front().size());
+                    equality_rejected_[key.column] = true;
+                    return nullptr;
                 }
+                positions.push_back(static_cast<std::uint32_t>(row));
             }
+            equality_column_ = key.column;
         }
         if (*equality_column_ != key.column || equality_rows_.empty()) return nullptr;
         static const std::vector<std::uint32_t> empty;
@@ -501,6 +516,12 @@ private:
         const std::size_t eligible_bound = positions ? positions->size() : total;
         if (eligible_bound == 0) return;
         limit = std::min(limit, eligible_bound);
+        // In a well-separated index, use bounds for large equality groups.
+        // Small groups can scan their precomputed positions directly.
+        if (positions && !blocks_.empty() && eligible_bound > 4 * blocks_.size()) {
+            block_exact(qd, limit, best, positions);
+            return;
+        }
         const std::size_t capacity = std::min(eligible_bound, candidate_capacity(limit));
         std::vector<Prefilter> buffer;
         buffer.reserve(std::min(eligible_bound, capacity * 2 + 3));
@@ -564,6 +585,26 @@ private:
     static bool have_vnni() {
         static const bool enabled = __builtin_cpu_supports("avxvnni");
         return enabled;
+    }
+
+    // Parallelise subtraction and squaring. Accumulate in the SQL evaluator's
+    // original dimension order, including across each vector boundary.
+    __attribute__((target("avx2,no-fma")))
+    static double distance_avx2(const float* v, const double* q, std::size_t n) {
+        double squared = 0;
+        std::size_t d = 0;
+        for (; d + 4 <= n; d += 4) {
+            const auto coordinates = _mm256_cvtps_pd(_mm_loadu_ps(v + d));
+            const auto delta = _mm256_sub_pd(coordinates, _mm256_loadu_pd(q + d));
+            std::array<double, 4> terms;
+            _mm256_storeu_pd(terms.data(), _mm256_mul_pd(delta, delta));
+            for (auto term : terms) squared += term;
+        }
+        for (; d < n; ++d) {
+            const double delta = static_cast<double>(v[d]) - q[d];
+            squared += delta * delta;
+        }
+        return std::sqrt(squared);
     }
 
     __attribute__((target("avx2"), always_inline))
@@ -966,6 +1007,7 @@ private:
     std::vector<Row> rows_;
     mutable std::array<Vector, 4> scratch_;
     mutable std::optional<std::size_t> equality_column_;
+    mutable std::vector<bool> equality_rejected_;
     mutable std::map<std::int64_t, std::vector<std::uint32_t>> equality_rows_;
     double packed_step_ = 0;
     // Upper bound on the norm of the per-row float32 to int8 residual, real units.
