@@ -113,8 +113,10 @@ public:
             if (max_value > 0) {
                 packed_step_ = max_value / 127.0;
                 const bool vnni = have_vnni();
-                const int row_units = vnni ? 1 : 2;
-                const double inverse_step = 1.0 / (packed_step_ * row_units);
+                const int row_bias = vnni ? 128 : 64;
+                const int norm_units = vnni ? 1 : 4;
+                const double row_step = vnni ? packed_step_ : packed_step_ * 2;
+                const double inverse_step = 1.0 / row_step;
                 packed_.resize(n * dimensions_);
                 packed_norm_.resize(n);
                 // Worst per-row norm of the quantisation residual, in real units.
@@ -136,16 +138,15 @@ public:
                         // AVX2 row codes are in [-64,64] at twice the query
                         // step. Adding 64 keeps every pair product at most
                         // 2 * 128 * 127 in magnitude, below int16 saturation.
-                        const int biased = static_cast<int>(code) + (vnni ? 128 : 64);
+                        const int biased = static_cast<int>(code) + row_bias;
                         packed_[row * dimensions_ + d] = static_cast<std::int8_t>(
                             biased < 128 ? biased : biased - 256);
-                        const int shared_code = code * row_units;
-                        norm += shared_code * shared_code;
+                        norm += code * code;
                         const double delta = static_cast<double>(vector[d])
-                            - static_cast<double>(shared_code) * packed_step_;
+                            - static_cast<double>(code) * row_step;
                         residual += delta * delta;
                     }
-                    packed_norm_[row] = norm;
+                    packed_norm_[row] = norm * norm_units;
                     worst_residual = std::max(worst_residual, residual);
                 }
                 // Round the norm up so the float store can only over-estimate.
