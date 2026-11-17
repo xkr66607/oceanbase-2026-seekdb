@@ -112,10 +112,11 @@ public:
                     max_value = std::max(max_value, std::abs(static_cast<double>(value)));
             if (max_value > 0) {
                 packed_step_ = max_value / 127.0;
-                const double inverse_step = 1.0 / packed_step_;
+                const bool vnni = have_vnni();
+                const int row_units = vnni ? 1 : 2;
+                const double inverse_step = 1.0 / (packed_step_ * row_units);
                 packed_.resize(n * dimensions_);
                 packed_norm_.resize(n);
-                const bool unsigned_codes = have_vnni();
                 // Worst per-row norm of the quantisation residual, in real units.
                 // The reverse-triangle bound on a quantised distance needs an
                 // error term that covers both the row and the query residual;
@@ -132,13 +133,16 @@ public:
                         // Measure the residual against the code actually stored.
                         const double scaled = vector[d] * inverse_step;
                         const auto code = static_cast<std::int8_t>(scaled + std::copysign(0.5, scaled));
-                        // VNNI reads the first operand as unsigned. Store
-                        // code + 128 in its byte representation once.
-                        packed_[row * dimensions_ + d] = unsigned_codes
-                            ? static_cast<std::int8_t>(code < 0 ? code + 128 : code - 128) : code;
-                        norm += code * code;
+                        // AVX2 row codes are in [-64,64] at twice the query
+                        // step. Adding 64 keeps every pair product at most
+                        // 2 * 128 * 127 in magnitude, below int16 saturation.
+                        const int biased = static_cast<int>(code) + (vnni ? 128 : 64);
+                        packed_[row * dimensions_ + d] = static_cast<std::int8_t>(
+                            biased < 128 ? biased : biased - 256);
+                        const int shared_code = code * row_units;
+                        norm += shared_code * shared_code;
                         const double delta = static_cast<double>(vector[d])
-                            - static_cast<double>(code) * packed_step_;
+                            - static_cast<double>(shared_code) * packed_step_;
                         residual += delta * delta;
                     }
                     packed_norm_[row] = norm;
@@ -817,17 +821,16 @@ private:
     }
 
     __attribute__((target("avx2")))
-    static int packed_dot(const std::int8_t* row, const std::int8_t* q, std::size_t dims, int) {
+    static int packed_dot(const std::int8_t* row, const std::int8_t* q, std::size_t dims, int bias) {
         auto sum = _mm256_setzero_si256();
         const auto ones = _mm256_set1_epi16(1);
         for (std::size_t d = 0; d < dims; d += 32) {
             const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row + d));
             const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + d));
-            // Codes are in [-127,127], so adjacent products fit int16.
-            const auto pairs = _mm256_maddubs_epi16(_mm256_abs_epi8(a), _mm256_sign_epi8(b, a));
+            const auto pairs = _mm256_maddubs_epi16(a, b);
             sum = _mm256_add_epi32(sum, _mm256_madd_epi16(pairs, ones));
         }
-        return reduce_int(sum);
+        return (reduce_int(sum) - bias) * 2;
     }
 
     template<std::size_t FixedDimensions = 0>
@@ -951,9 +954,8 @@ private:
         }
     }
 
-    // These codes are signed on AVX2 machines. Make the row unsigned and
-    // apply its sign to the query. With |code| <= 127, each pair fits int16
-    // and maddubs cannot saturate. Accumulate across pairs in int32.
+    // Compute the dot with biased row coordinates. The caller accounts
+    // for the bias and the doubled row step when computing the squared norm.
     __attribute__((target("avx2"), always_inline))
     static inline __m256i dot_lanes_avx2_128(const std::int8_t* p, __m256i q0,
                                              __m256i q1, __m256i q2, __m256i q3) {
@@ -961,10 +963,10 @@ private:
         const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 32));
         const auto c = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 64));
         const auto d = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 96));
-        const auto x = _mm256_maddubs_epi16(_mm256_abs_epi8(a), _mm256_sign_epi8(q0, a));
-        const auto y = _mm256_maddubs_epi16(_mm256_abs_epi8(b), _mm256_sign_epi8(q1, b));
-        const auto z = _mm256_maddubs_epi16(_mm256_abs_epi8(c), _mm256_sign_epi8(q2, c));
-        const auto w = _mm256_maddubs_epi16(_mm256_abs_epi8(d), _mm256_sign_epi8(q3, d));
+        const auto x = _mm256_maddubs_epi16(a, q0);
+        const auto y = _mm256_maddubs_epi16(b, q1);
+        const auto z = _mm256_maddubs_epi16(c, q2);
+        const auto w = _mm256_maddubs_epi16(d, q3);
         const auto ones = _mm256_set1_epi16(1);
         return _mm256_add_epi32(_mm256_add_epi32(_mm256_madd_epi16(x, ones), _mm256_madd_epi16(y, ones)),
                                _mm256_add_epi32(_mm256_madd_epi16(z, ones), _mm256_madd_epi16(w, ones)));
@@ -980,6 +982,13 @@ private:
         const auto q2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 64));
         const auto q3 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + 96));
         const auto query_norm = _mm_set1_epi32(norm);
+        // For 128 coordinates the maximum squared integer distance is
+        // 128 * 255^2, which is exact in float32. Compare before converting.
+        const auto cutoff_lanes = [&]() __attribute__((target("avx2"))) {
+            return _mm_set1_epi32(cutoff.discarded
+                ? static_cast<int>(cutoff.squared) : std::numeric_limits<int>::max());
+        };
+        auto threshold = cutoff_lanes();
         std::size_t i = 0;
         for (; i + 4 <= count; i += 4) {
             const std::size_t r0 = Filtered ? positions[i]     : i;
@@ -996,25 +1005,25 @@ private:
             const auto norms = Filtered
                 ? _mm_setr_epi32(packed_norm_[r0], packed_norm_[r1], packed_norm_[r2], packed_norm_[r3])
                 : _mm_loadu_si128(reinterpret_cast<const __m128i*>(packed_norm_.data() + i));
-            const auto squared = _mm_cvtepi32_ps(
-                _mm_sub_epi32(_mm_add_epi32(norms, query_norm), _mm_slli_epi32(dots, 1)));
-            unsigned matches = static_cast<unsigned>(
-                _mm_movemask_ps(_mm_cmple_ps(squared, _mm_set1_ps(cutoff.squared))));
+            const auto squared = _mm_sub_epi32(_mm_add_epi32(norms, query_norm), _mm_slli_epi32(dots, 2));
+            unsigned matches = 15u ^ static_cast<unsigned>(
+                _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(squared, threshold))));
             if (matches == 0) continue;
-            std::array<float, 4> distances;
-            _mm_storeu_ps(distances.data(), squared);
+            std::array<int, 4> distances;
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(distances.data()), squared);
             while (matches) {
                 const unsigned lane = static_cast<unsigned>(__builtin_ctz(matches));
                 const auto row = Filtered ? positions[i + lane] : i + lane;
-                push(Prefilter::make(distances[lane], ids_[row], static_cast<std::uint32_t>(row)),
+                push(Prefilter::make(static_cast<float>(distances[lane]), ids_[row], static_cast<std::uint32_t>(row)),
                      capacity, buffer, cutoff);
                 matches &= matches - 1;
             }
+            threshold = cutoff_lanes();
         }
         for (; i < count; ++i) {
             const auto row = Filtered ? positions[i] : i;
             const int dot = reduce_int(dot_lanes_avx2_128(packed_.data() + row * 128, q0, q1, q2, q3));
-            const float squared = static_cast<float>(packed_norm_[row] + norm - 2 * dot);
+            const float squared = static_cast<float>(packed_norm_[row] + norm - 4 * dot);
             if (squared <= cutoff.squared)
                 push(Prefilter::make(squared, ids_[row], static_cast<std::uint32_t>(row)), capacity, buffer, cutoff);
         }
@@ -1048,7 +1057,7 @@ private:
             dot = packed_dot_vnni<>;
             if (dimensions_ == 128) dot = packed_dot_vnni<128>;
         }
-        const int bias = 128 * sum;
+        const int bias = (vnni ? 128 : 64) * sum;
         // The reverse triangle inequality turns the quantisation error into a
         // margin: |exact - coded| is at most the row residual plus the query
         // residual, both measured at build and encode time rather than assumed
@@ -1081,13 +1090,13 @@ private:
             PrefilterCutoff cutoff;
             if (all_rows && dimensions_ == 128) {
                 if (vnni) sweep_packed_128(query.data(), norm + 2 * bias, window, buffer, cutoff);
-                else sweep_packed_avx2_128<false>(nullptr, rows_.size(), query.data(), norm,
+                else sweep_packed_avx2_128<false>(nullptr, rows_.size(), query.data(), norm + 4 * bias,
                                                  window, buffer, cutoff);
             } else if (positions && dimensions_ == 128 && !positions->empty()) {
                 if (vnni) sweep_packed_rows_128(positions->data(), positions->size(), query.data(),
                                                 norm + 2 * bias, window, buffer, cutoff);
                 else sweep_packed_avx2_128<true>(positions->data(), positions->size(), query.data(),
-                                                norm, window, buffer, cutoff);
+                                                norm + 4 * bias, window, buffer, cutoff);
             } else {
                 each_eligible([&](std::size_t row) {
                     const int squared = packed_norm_[row] + norm - 2 *
