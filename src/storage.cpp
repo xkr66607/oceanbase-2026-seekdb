@@ -189,25 +189,23 @@ private:
 
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559, "IEEE float32 required");
 
-std::uint32_t crc32(Record kind, std::string_view bytes) {
-    static const auto tables = [] {
-        std::array<std::array<std::uint32_t, 256>, 8> result{};
-        for (std::uint32_t i = 0; i < result[0].size(); ++i) {
-            auto c = i;
-            for (int k = 0; k < 8; ++k) c = (c >> 1) ^ ((c & 1) ? 0xedb88320U : 0);
-            result[0][i] = c;
+constexpr auto crc_tables = [] {
+    std::array<std::array<std::uint32_t, 256>, 8> result{};
+    for (std::uint32_t i = 0; i < result[0].size(); ++i) {
+        auto c = i;
+        for (int k = 0; k < 8; ++k) c = (c >> 1) ^ ((c & 1) ? 0xedb88320U : 0);
+        result[0][i] = c;
+    }
+    for (std::size_t lane = 1; lane < result.size(); ++lane) {
+        for (std::size_t i = 0; i < result[lane].size(); ++i) {
+            const auto c = result[lane - 1][i];
+            result[lane][i] = result[0][c & 255] ^ (c >> 8);
         }
-        for (std::size_t lane = 1; lane < result.size(); ++lane) {
-            for (std::size_t i = 0; i < result[lane].size(); ++i) {
-                const auto c = result[lane - 1][i];
-                result[lane][i] = result[0][c & 255] ^ (c >> 8);
-            }
-        }
-        return result;
-    }();
-    auto crc = tables[0][(0xffffffffU ^ static_cast<unsigned char>(kind)) & 255] ^ 0xffffffU;
-    const auto* data = reinterpret_cast<const unsigned char*>(bytes.data());
-    auto remaining = bytes.size();
+    }
+    return result;
+}();
+
+std::uint32_t crc32_update(std::uint32_t crc, const unsigned char* data, std::size_t remaining) {
     // Eight independent lookups preserve the existing IEEE CRC32 polynomial.
     while (remaining >= 8) {
         std::uint32_t word;
@@ -215,14 +213,73 @@ std::uint32_t crc32(Record kind, std::string_view bytes) {
         else word = std::uint32_t(data[0]) | (std::uint32_t(data[1]) << 8)
             | (std::uint32_t(data[2]) << 16) | (std::uint32_t(data[3]) << 24);
         word ^= crc;
-        crc = tables[7][word & 255] ^ tables[6][(word >> 8) & 255]
-            ^ tables[5][(word >> 16) & 255] ^ tables[4][word >> 24]
-            ^ tables[3][data[4]] ^ tables[2][data[5]] ^ tables[1][data[6]] ^ tables[0][data[7]];
+        crc = crc_tables[7][word & 255] ^ crc_tables[6][(word >> 8) & 255]
+            ^ crc_tables[5][(word >> 16) & 255] ^ crc_tables[4][word >> 24]
+            ^ crc_tables[3][data[4]] ^ crc_tables[2][data[5]] ^ crc_tables[1][data[6]] ^ crc_tables[0][data[7]];
         remaining -= 8;
         data += 8;
     }
-    for (; remaining != 0; --remaining) crc = tables[0][(crc ^ *data++) & 255] ^ (crc >> 8);
-    return crc ^ 0xffffffffU;
+    for (; remaining != 0; --remaining) crc = crc_tables[0][(crc ^ *data++) & 255] ^ (crc >> 8);
+    return crc;
+}
+
+#if MVD_X86
+__attribute__((target("pclmul")))
+inline __m128i crc32_fold(__m128i block, __m128i factors) {
+    return _mm_xor_si128(_mm_clmulepi64_si128(block, factors, 0x00),
+                         _mm_clmulepi64_si128(block, factors, 0x11));
+}
+
+__attribute__((target("pclmul")))
+std::uint32_t crc32_polynomial(std::uint32_t crc, const unsigned char* data, std::size_t size) {
+    // Reflected IEEE folding factors, derived from x^(128 +/- 32) and
+    // x^(512 +/- 32) modulo the generator (Intel white paper 323102, p. 22).
+    const auto shift128 = _mm_set_epi64x(0x0ccaa009eLL, 0x1751997d0LL);
+    const auto shift512 = _mm_set_epi64x(0x1c6e41596LL, 0x154442bd4LL);
+    auto first = _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(data)),
+                               _mm_cvtsi32_si128(static_cast<int>(crc)));
+    auto second = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + 16));
+    auto third = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + 32));
+    auto fourth = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + 48));
+    data += 64;
+    size -= 64;
+    while (size >= 64) {
+        first = _mm_xor_si128(crc32_fold(first, shift512),
+                              _mm_loadu_si128(reinterpret_cast<const __m128i*>(data)));
+        second = _mm_xor_si128(crc32_fold(second, shift512),
+                               _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + 16)));
+        third = _mm_xor_si128(crc32_fold(third, shift512),
+                              _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + 32)));
+        fourth = _mm_xor_si128(crc32_fold(fourth, shift512),
+                               _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + 48)));
+        size -= 64;
+        data += 64;
+    }
+    auto block = _mm_xor_si128(crc32_fold(first, shift128), second);
+    block = _mm_xor_si128(crc32_fold(block, shift128), third);
+    block = _mm_xor_si128(crc32_fold(block, shift128), fourth);
+    while (size >= 16) {
+        block = _mm_xor_si128(crc32_fold(block, shift128),
+                              _mm_loadu_si128(reinterpret_cast<const __m128i*>(data)));
+        size -= 16;
+        data += 16;
+    }
+    // The seed was folded into the first block. Reduce the congruent 16-byte
+    // residue from state zero, then consume the final partial block normally.
+    std::array<unsigned char, 16> residue;
+    std::memcpy(residue.data(), &block, residue.size());
+    return crc32_update(crc32_update(0, residue.data(), residue.size()), data, size);
+}
+#endif
+
+std::uint32_t crc32(Record kind, std::string_view bytes) {
+    const auto seed = crc_tables[0][(0xffffffffU ^ static_cast<unsigned char>(kind)) & 255] ^ 0xffffffU;
+    const auto* data = reinterpret_cast<const unsigned char*>(bytes.data());
+#if MVD_X86
+    if (bytes.size() >= 128 && __builtin_cpu_supports("pclmul"))
+        return crc32_polynomial(seed, data, bytes.size()) ^ 0xffffffffU;
+#endif
+    return crc32_update(seed, data, bytes.size()) ^ 0xffffffffU;
 }
 
 [[noreturn]] void io_error(const char* operation) {
