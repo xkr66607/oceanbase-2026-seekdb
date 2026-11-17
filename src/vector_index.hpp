@@ -1074,21 +1074,7 @@ private:
             return (std::sqrt(squared * (1.0 - std::numeric_limits<float>::epsilon())) - error) * scale;
         };
 
-        // Escalation instead of immediate surrender. When the retained window
-        // cannot license the answer - every row in it quantises to the same
-        // distance as the k-th, which is what duplicated or heavily clustered
-        // vectors produce - the next attempt keeps a wider window rather than
-        // dropping straight to a full exact rescan. One retry is another pass over
-        // the int8 codes, about a quarter of what the double-precision scan costs,
-        // and the loop ends at the latest when the window covers every eligible
-        // row: then nothing was dropped, `discarded` stays false, and the answer is
-        // exact by construction.
-        const std::size_t eligible = positions ? positions->size() : rows_.size();
-        std::size_t window = capacity;
-        for (;;) {
-            buffer.clear();
-            if (buffer.capacity() < window * 2 + 3) buffer.reserve(window * 2 + 3);
-            PrefilterCutoff cutoff;
+        const auto sweep = [&](std::size_t window, PrefilterCutoff& cutoff) {
             if (all_rows && dimensions_ == 128) {
                 if (vnni) sweep_packed_128(query.data(), norm + 2 * bias, window, buffer, cutoff);
                 else sweep_packed_avx2_128<false>(nullptr, rows_.size(), query.data(), norm + 4 * bias,
@@ -1107,23 +1093,51 @@ private:
                          window, buffer, cutoff);
                 });
             }
-            if (buffer.size() > limit) {
-                // Seed the exact heap with the nearest packed candidates to make
-                // its cutoff useful immediately. Strict comparison keeps ties.
-                std::nth_element(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(limit),
-                                 buffer.end());
-            }
+        };
+        const auto refine_survivors = [&] {
             for (const auto& item : buffer) {
                 if (best.size() == limit && best.top().distance < lower_bound(item.squared)) continue;
                 offer({distance_of(item.row, qd), item.id, item.row}, limit, best);
             }
-            if (!cutoff.discarded
-                || (best.size() == limit && best.top().distance < lower_bound(cutoff.squared)))
-                return true;
-            if (window >= eligible) return false;
-            best = {};
-            window = std::min(eligible, window * 4);
+        };
+        PrefilterCutoff cutoff;
+        sweep(capacity, cutoff);
+        if (buffer.size() > limit) {
+            // Seeding with the nearest packed rows tightens exact refinement.
+            std::nth_element(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(limit),
+                             buffer.end());
         }
+        refine_survivors();
+        if (!cutoff.discarded) return true;
+        if (best.size() == limit) {
+            const auto radius = best.top().distance;
+            if (radius < lower_bound(cutoff.squared)) return true;
+
+            // Reuse the first exact radius for one more pass. Search the
+            // integer domain with exactly the same rounded distance bound.
+            std::size_t low = 0, high = 255 * 255 * dimensions_ + 1;
+            while (high - low > 1) {
+                const auto middle = low + (high - low) / 2;
+                if (lower_bound(static_cast<float>(middle)) <= radius) low = middle;
+                else high = middle;
+            }
+            PrefilterCutoff radius_cutoff;
+            // Include every row at the last admissible distance, even when
+            // its primary key is INT64_MAX.
+            radius_cutoff.squared = std::nextafter(static_cast<float>(low),
+                                                  std::numeric_limits<float>::infinity());
+            radius_cutoff.discarded = true;
+            buffer.clear();
+            const auto eligible = positions ? positions->size() : rows_.size();
+            // The upper bound on eligible rows prevents compaction here.
+            sweep(eligible, radius_cutoff);
+            best = {};
+            refine_survivors();
+            if (best.size() == limit) return true;
+        }
+        buffer.clear();
+        best = {};
+        return false;
     }
 
     __attribute__((target("avx2,fma"), always_inline))

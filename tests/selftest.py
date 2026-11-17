@@ -823,6 +823,27 @@ class MiniVectorDBTest(unittest.TestCase):
                         got.append((float(distance), int(key)))
                 self.assertEqual(got, oracle[:k])
 
+    def test_packed_radius_rescan_keeps_max_primary_key(self):
+        # These vectors have the same packed distance, with the largest ID
+        # closest in the original float32 coordinates.
+        max_id = 2**63 - 1
+        rows = [(i, [f32(0.999 + i / 1e6)] + [1.0] * 127) for i in range(640)]
+        rows.append((max_id, [f32(0.998)] + [1.0] * 127))
+        zero = [0] * 128
+        with JsonSession(self.data) as session:
+            self.assertTrue(session.execute("CREATE TABLE t(id BIGINT PRIMARY KEY,g BIGINT,v VECTOR(128));")["ok"])
+            for i in range(0, len(rows), 64):
+                values = ",".join(f"({key},1,{v})" for key, v in rows[i:i + 64])
+                self.assertTrue(session.execute(f"INSERT INTO t VALUES {values};")["ok"])
+            sql = f"SELECT id,L2_DISTANCE(v,{zero}) AS d FROM t WHERE g>=0 ORDER BY d LIMIT 2;"
+            want = sorted((math.dist(v, zero), key) for key, v in rows)[:2]
+            self.assertEqual([key for _, key in want], [max_id, 0])
+            got = session.execute(sql)["rows"]
+            self.assertEqual([key for key, _ in got], [key for _, key in want])
+            for (_, actual), (expected, _) in zip(got, want, strict=True):
+                self.assertAlmostEqual(actual, expected, places=12)
+            session.shutdown()
+
     def test_near_tie_order_matches_evaluator_emulation(self):
         # Every vector starts with 1.0 and the remaining coordinates contribute
         # squares around 2**-56, so many distances are equal and the others differ
