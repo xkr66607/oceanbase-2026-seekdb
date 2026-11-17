@@ -29,6 +29,10 @@ struct Column {
     std::string name;
     Kind kind;
     std::uint32_t size = 0;
+
+    static constexpr std::size_t wide_text_bytes = 1024;
+    // A UTF-8 code point can occupy up to four bytes.
+    bool may_defer_text() const { return kind == Kind::Varchar && size >= wide_text_bytes / 4; }
 };
 
 struct Schema {
@@ -40,7 +44,12 @@ struct Schema {
     std::size_t column(const std::string& name) const;
 };
 
-struct IntegerEquality { std::size_t column; std::int64_t value; };
+struct ScalarEquality { std::size_t column; const Value& value; };
+struct VectorQueryColumns {
+    bool return_vector = false;
+    bool return_wide_text = false;
+    bool filter_wide_text = false;
+};
 using Predicate = std::function<bool(const Row&)>;
 using Visitor = std::function<bool(Row&&)>;
 using IndexVisitor = std::function<bool(const Row&, double)>;
@@ -57,14 +66,17 @@ public:
     void create_index(const std::string& table, const std::string& index, std::size_t column);
     std::uint64_t insert(const std::string& table, std::vector<Row> rows);
     std::uint64_t update(const std::string& table, const Predicate& predicate,
-                         const std::map<std::size_t, Value>& assignments);
-    std::uint64_t erase(const std::string& table, const Predicate& predicate);
-    void scan(const Schema& schema, const Visitor& visit);
+                         const std::map<std::size_t, Value>& assignments,
+                         std::optional<std::int64_t> primary_key);
+    std::uint64_t erase(const std::string& table, const Predicate& predicate,
+                        std::optional<std::int64_t> primary_key);
+    void scan(const Schema& schema, const Visitor& visit, std::optional<std::int64_t> primary_key);
     const std::filesystem::path& directory() const;
     bool scan_vector_index(const Schema& schema, std::size_t column, const Vector& query,
-                           std::size_t limit, bool approximate, bool filtered, bool materialize_vector,
+                           std::size_t limit, bool approximate, bool filtered,
+                           VectorQueryColumns columns,
                            const Predicate& filter, const IndexVisitor& visit,
-                           const std::optional<IntegerEquality>& equality);
+                           const std::optional<ScalarEquality>& equality);
     void begin();
     void commit();
     void rollback();

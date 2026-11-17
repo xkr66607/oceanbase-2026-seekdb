@@ -121,13 +121,14 @@ public:
         std::memcpy(&v, &u, sizeof v);
         return v;
     }
-    std::string str() {
+    std::string_view str_view() {
         const auto n = u32();
         require(n);
-        std::string s(data_.substr(offset_, n));
+        const auto s = data_.substr(offset_, n);
         offset_ += n;
         return s;
     }
+    std::string str() { return std::string(str_view()); }
     std::string half_bytes(std::uint32_t dimension) {
         const auto bytes = std::size_t(dimension) * 2;
         require(bytes);
@@ -306,12 +307,13 @@ public:
     // log. Servicing the whole window from one pread collapses that into a few
     // dozen, and returning views keeps recovery allocation-free.
     //
-    // The window is only used by the forward-only recovery scan; random access
-    // through read() is unchanged, so unordered keys are not affected.
-    std::string_view window(std::uint64_t offset, std::size_t size) {
+    static constexpr std::size_t window_bytes = 256 * 1024;
+
+    std::string_view window(std::uint64_t offset, std::size_t size,
+                            std::size_t read_ahead = window_bytes) {
         if (offset >= window_start_ && offset + size <= window_start_ + window_filled_)
             return {window_.data() + (offset - window_start_), size};
-        refill(offset, size);
+        refill(offset, std::max(size, read_ahead));
         // A refill starts at the requested offset. Cache hits above may instead
         // return a view into an earlier window.
         return {window_.data() + (offset - window_start_), size};
@@ -411,14 +413,10 @@ private:
         fd_ = -1;
     }
 
-    void refill(std::uint64_t offset, std::size_t size) {
+    void refill(std::uint64_t start, std::size_t size) {
         // Advance from the first missing byte. Aligning down rereads nearly an
         // entire old window whenever a header or payload crosses its boundary.
-        constexpr std::uint64_t quantum = 256 * 1024;
-        const std::uint64_t start = offset;
-        std::uint64_t want = offset + size - start;
-        if (want < quantum) want = quantum;
-        if (want > end_ - start) want = end_ - start;
+        const auto want = std::min<std::uint64_t>(size, end_ - start);
         window_.resize(static_cast<std::size_t>(want));
         std::size_t done = 0;
         while (done < want) {
@@ -525,10 +523,15 @@ Record encode_row(std::string& b, const Schema& s, std::int64_t id, const Row& r
     return Record::Put;
 }
 
-Row decode_row(const Schema& s, std::string_view bytes, bool half,
-               std::size_t snapshot_column = std::numeric_limits<std::size_t>::max()) {
+struct SnapshotLoad {
+    std::size_t vector_column;
+    bool compact_vectors;
+    bool deferred_text = false;
+};
+
+Row decode_row(const Schema& s, std::string_view bytes, bool half, SnapshotLoad* snapshot = nullptr) {
     Decoder d(bytes);
-    if (d.str() != s.name) throw std::runtime_error("journal row belongs to a different table");
+    if (d.str_view() != s.name) throw std::runtime_error("journal row belongs to a different table");
     const auto id = d.i64();
     Row row;
     row.reserve(s.columns.size());
@@ -539,9 +542,21 @@ Row decode_row(const Schema& s, std::string_view bytes, bool half,
         }
         switch (s.columns[i].kind) {
         case Kind::Bigint: row.emplace_back(d.i64()); break;
-        case Kind::Varchar: row.emplace_back(d.str()); break;
+        case Kind::Varchar: {
+            const auto text = d.str_view();
+            // Keep wide strings on disk. The index only exposes these slots
+            // to projections after the selected row has been fetched.
+            if (snapshot && text.size() >= Column::wide_text_bytes && s.columns[i].may_defer_text()) {
+                snapshot->deferred_text = true;
+                row.emplace_back(std::string{});
+            } else {
+                row.emplace_back(std::string(text));
+            }
+            break;
+        }
         case Kind::Vector:
-            if (half && snapshot_column == i) row.emplace_back(d.half_bytes(s.columns[i].size));
+            if (half && snapshot && snapshot->vector_column == i && snapshot->compact_vectors)
+                row.emplace_back(d.half_bytes(s.columns[i].size));
             else row.emplace_back(d.vec(s.columns[i].size, half));
             break;
         }
@@ -600,12 +615,13 @@ struct Database::Impl {
         auto index = std::make_unique<VectorIndex>(static_cast<std::size_t>(col - s.columns.begin()), s.primary);
         bool fits = true;
         const auto budget = index_budget - index_bytes;
-        scan_snapshot(s, index->column(), [&](Row&& row) {
+        SnapshotLoad load{index->column(), VectorIndex::compact_snapshot_enabled()};
+        scan_snapshot(s, load, [&](Row&& row) {
             fits = index->add(std::move(row), budget);
             return fits;
         });
         if (fits) {
-            index->build();
+            index->build(load.deferred_text);
             index_bytes += index->bytes();
         } else {
             index.reset();
@@ -737,13 +753,26 @@ struct Database::Impl {
         journal.release_window();
     }
 
-    void scan(const Schema& s, const Visitor& visit) {
+    void scan(const Schema& s, const Visitor& visit, std::optional<std::int64_t> primary_key) {
         static const Positions no_positions;
         static const Edits no_edits;
         const auto t = tables.find(s.name);
         const auto p = transaction.rows.find(s.name);
         const auto& current = t == tables.end() ? no_positions : t->second.rows;
         const auto& staged = p == transaction.rows.end() ? no_edits : p->second;
+        const auto load = [&](const Location& loc) {
+            return visit(decode_row(s, journal.read(loc.offset, loc.size), loc.half));
+        };
+        if (primary_key) {
+            const auto pending = staged.find(*primary_key);
+            if (pending != staged.end()) {
+                if (pending->second) load(*pending->second);
+            } else {
+                const auto committed = current.find(*primary_key);
+                if (committed != current.end()) load(committed->second);
+            }
+            return;
+        }
         auto a = current.begin();
         auto b = staged.begin();
         while (a != current.end() || b != staged.end()) {
@@ -754,43 +783,52 @@ struct Database::Impl {
                 if (a != current.end() && a->first == b->first) ++a;
                 loc = b++->second;
             }
-            if (loc && !visit(decode_row(s, journal.read(loc->offset, loc->size), loc->half))) break;
+            if (loc && !load(*loc)) break;
         }
     }
 
-    // Whole-table read for callers that consume every live row and do not care
-    // about the order they arrive in: the index snapshot is the only such caller,
-    // and it is refused while a transaction is open, so the overlay is empty here.
-    //
-    // A row costs one pread in scan(), and the journal is append-only, so the row
-    // locations of an insert-ordered table are already ascending. When that holds,
-    // walking the map in primary-key order reads the journal as a forward stream
-    // and the same sequential window recovery uses collapses the reads into one
-    // per 256 KiB block. On a container mount that is thousands of small reads
-    // turning into a few dozen, which is where most of the query phase's
-    // preparation I/O was going. Any other layout keeps the original path, so
-    // unordered primary keys lose nothing.
-    void scan_snapshot(const Schema& s, std::size_t index_column, const Visitor& visit) {
-        const auto t = tables.find(s.name);
-        if (t == tables.end() || transaction.rows.count(s.name) != 0) {
-            scan(s, visit);
-            return;
-        }
-        const auto& rows = t->second.rows;
-        std::uint64_t previous = 0;
-        for (const auto& entry : rows) {
-            if (entry.second.offset < previous) {
-                scan(s, visit);
-                return;
+    void scan_snapshot(const Schema& s, SnapshotLoad& snapshot, const Visitor& visit) {
+        // Only called for committed tables. Physical order lets a rebuild use
+        // sequential reads even after updates or out-of-order inserts.
+        const auto& rows = tables.at(s.name).rows;
+        const bool in_order = std::is_sorted(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
+            return a.second.offset < b.second.offset;
+        });
+        const auto load = [&](const Location& loc, std::size_t ahead) {
+            return visit(decode_row(s, journal.window(loc.offset, loc.size, ahead), loc.half, &snapshot));
+        };
+        constexpr std::size_t order_bytes = 1024 * 1024;
+        if (!in_order && rows.size() <= order_bytes / sizeof(const Location*)) {
+            std::vector<const Location*> physical;
+            physical.reserve(rows.size());
+            for (const auto& entry : rows) physical.push_back(&entry.second);
+            std::sort(physical.begin(), physical.end(), [](const Location* a, const Location* b) {
+                return a->offset < b->offset;
+            });
+            std::size_t group_end = 0;
+            for (std::size_t i = 0; i < physical.size(); ++i) {
+                const auto& loc = *physical[i];
+                std::size_t ahead = 0;
+                if (i == group_end) {
+                    auto end = loc.offset + loc.size;
+                    group_end = i + 1;
+                    // Stop at wide gaps rather than fetching obsolete rows in
+                    // a sparse journal, or a full block for an isolated row.
+                    for (; group_end < physical.size(); ++group_end) {
+                        const auto& next = *physical[group_end];
+                        const auto next_end = next.offset + next.size;
+                        if (next_end - loc.offset > Journal::window_bytes || next.offset - end > 4096) break;
+                        end = next_end;
+                    }
+                    ahead = static_cast<std::size_t>(end - loc.offset);
+                }
+                if (!load(loc, ahead)) break;
             }
-            previous = entry.second.offset;
+        } else {
+            for (const auto& entry : rows)
+                if (!load(entry.second, in_order ? Journal::window_bytes : 0)) break;
         }
-        const auto snapshot_column = VectorIndex::compact_snapshot_enabled()
-            ? index_column : std::numeric_limits<std::size_t>::max();
-        for (const auto& entry : rows) {
-            const auto& loc = entry.second;
-            if (!visit(decode_row(s, journal.window(loc.offset, loc.size), loc.half, snapshot_column))) break;
-        }
+        journal.release_window();
     }
 };
 
@@ -848,7 +886,8 @@ std::uint64_t Database::insert(const std::string& name, std::vector<Row> rows) {
 }
 
 std::uint64_t Database::update(const std::string& name, const Predicate& predicate,
-                               const std::map<std::size_t, Value>& assignments) {
+                               const std::map<std::size_t, Value>& assignments,
+                               std::optional<std::int64_t> primary_key) {
     const auto& s = schema(name);
     if (assignments.count(s.primary)) throw SqlError("UNSUPPORTED", "primary key update is unsupported");
     return impl_->statement([&](Delta& changes) {
@@ -862,12 +901,13 @@ std::uint64_t Database::update(const std::string& name, const Predicate& predica
                 edits.emplace(id, impl_->journal.append(type, payload));
             }
             return true;
-        });
+        }, primary_key);
         return edits.size();
     });
 }
 
-std::uint64_t Database::erase(const std::string& name, const Predicate& predicate) {
+std::uint64_t Database::erase(const std::string& name, const Predicate& predicate,
+                              std::optional<std::int64_t> primary_key) {
     const auto& s = schema(name);
     return impl_->statement([&](Delta& changes) {
         auto& edits = changes.rows[name];
@@ -878,21 +918,34 @@ std::uint64_t Database::erase(const std::string& name, const Predicate& predicat
                 edits.emplace(id, std::nullopt);
             }
             return true;
-        });
+        }, primary_key);
         return edits.size();
     });
 }
 
-void Database::scan(const Schema& s, const Visitor& visit) { impl_->scan(s, visit); }
+void Database::scan(const Schema& s, const Visitor& visit, std::optional<std::int64_t> primary_key) {
+    impl_->scan(s, visit, primary_key);
+}
 
 const std::filesystem::path& Database::directory() const { return impl_->journal.directory(); }
 
 bool Database::scan_vector_index(const Schema& s, std::size_t column, const Vector& query, std::size_t limit,
-                                 bool approximate, bool filtered, bool materialize_vector, const Predicate& filter,
-                                 const IndexVisitor& visit, const std::optional<IntegerEquality>& equality) {
+                                 bool approximate, bool filtered, VectorQueryColumns columns, const Predicate& filter,
+                                 const IndexVisitor& visit, const std::optional<ScalarEquality>& equality) {
     auto* index = impl_->load_index(s);
     if (!index || index->column() != column) return false;
-    index->query(query, limit, approximate && !s.vector_index.empty(), filtered, materialize_vector,
+    if (index->deferred_text() && columns.filter_wide_text) return false;
+    if (index->deferred_text() && columns.return_wide_text) {
+        const auto& rows = impl_->tables.at(s.name).rows;
+        const IndexVisitor materialize = [&](const Row& indexed, double distance) {
+            const auto& loc = rows.at(std::get<std::int64_t>(indexed[s.primary]));
+            return visit(decode_row(s, impl_->journal.read(loc.offset, loc.size), loc.half), distance);
+        };
+        index->query(query, limit, approximate && !s.vector_index.empty(), filtered, false,
+                     filter, materialize, equality);
+        return true;
+    }
+    index->query(query, limit, approximate && !s.vector_index.empty(), filtered, columns.return_vector,
                  filter, visit, equality);
     return true;
 }

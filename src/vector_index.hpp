@@ -10,7 +10,9 @@
 #include <cstdlib>
 #include <limits>
 #include <queue>
+#include <string_view>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -86,7 +88,10 @@ public:
     std::size_t bytes() const { return bytes_; }
     std::size_t column() const { return column_; }
 
-    void build() {
+    bool deferred_text() const { return deferred_text_; }
+
+    void build(bool deferred_text) {
+        deferred_text_ = deferred_text;
         if (rows_.empty()) return;
         dimensions_ = vector_at(0).size();
         partition(0, rows_.size(), 0);
@@ -96,6 +101,7 @@ public:
         ids_.resize(n);
         for (std::size_t row = 0; row < n; ++row)
             ids_[row] = std::get<std::int64_t>(rows_[row][primary_]);
+        if (build_equal_vectors()) return;
 #if MVD_X86
         if (have_avx2() && dimensions_ >= 32 && dimensions_ <= 1024 && dimensions_ % 32 == 0) {
             double max_value = 0;
@@ -154,13 +160,15 @@ public:
 
     void query(const Vector& q, std::size_t limit, bool approximate, bool filtered,
                bool materialize_vector, const Predicate& filter, const IndexVisitor& visit,
-               const std::optional<IntegerEquality>& equality) const {
+               const std::optional<ScalarEquality>& equality) const {
         if (limit == 0 || rows_.empty()) return;
         std::vector<double> query(dimensions_);
         for (std::size_t d = 0; d < dimensions_; ++d) query[d] = q[d];
         std::priority_queue<Candidate> best;
         if (approximate) {
             search(0, rows_.size(), 0, query.data(), limit, 1.01, filter, best);
+        } else if (!equal_vectors_.empty()) {
+            grouped_exact(query.data(), limit, filtered, filter, best, equality);
         } else if (!filtered && !blocks_.empty()) {
             block_exact(query.data(), limit, best);
         } else {
@@ -202,6 +210,43 @@ private:
         std::int64_t min_id;
         bool constant;
     };
+
+    bool build_equal_vectors() {
+        // A bounded probe gives common duplicated embeddings an exact path
+        // with one distance per distinct coordinate array. High-cardinality
+        // data retains the packed scan and pays only for the small probe.
+        if (rows_.size() < 128) return false;
+        const auto max_groups = std::min<std::size_t>(256, rows_.size() / 32);
+        const auto charge = rows_.size() * 2 * sizeof(std::uint32_t) + max_groups * 128 + 4096;
+        if (charge > budget_ - bytes_) return false;
+        try {
+            std::unordered_map<std::string_view, std::size_t> by_value;
+            by_value.reserve(max_groups);
+            std::vector<std::vector<std::uint32_t>> groups;
+            groups.reserve(max_groups);
+            for (std::size_t row = 0; row < rows_.size(); ++row) {
+                const auto& val = rows_[row][column_];
+                const auto* raw = std::get_if<Vector>(&val);
+                const auto key = raw
+                    ? std::string_view(reinterpret_cast<const char*>(raw->data()), raw->size() * sizeof(float))
+                    : std::string_view(std::get<std::string>(val));
+                const auto [entry, inserted] = by_value.try_emplace(key, groups.size());
+                if (inserted) {
+                    if (groups.size() == max_groups) return false;
+                    groups.emplace_back();
+                }
+                groups[entry->second].push_back(static_cast<std::uint32_t>(row));
+            }
+            for (auto& group : groups) {
+                std::sort(group.begin(), group.end(), [this](auto a, auto b) { return ids_[a] < ids_[b]; });
+            }
+            equal_vectors_ = std::move(groups);
+            bytes_ += charge;
+        } catch (const std::bad_alloc&) {
+            return false;
+        }
+        return true;
+    }
 
     void clear_blocks() {
         std::vector<Block>().swap(blocks_);
@@ -475,14 +520,22 @@ private:
         }
     }
 
-    // Build a bounded lookup for one low-cardinality integer column in this
+    using EqualityValue = std::variant<std::int64_t, std::string_view>;
+
+    static EqualityValue equality_value(const Value& value) {
+        if (const auto* integer = std::get_if<std::int64_t>(&value)) return *integer;
+        return std::string_view(std::get<std::string>(value));
+    }
+
+    // Build a bounded lookup for one low-cardinality scalar column in this
     // committed snapshot. A new snapshot starts with an empty lookup.
-    const std::vector<std::uint32_t>* matching_positions(const IntegerEquality& key) const {
+    const std::vector<std::uint32_t>* matching_positions(const ScalarEquality& key) const {
         if (key.column == primary_ && rows_.size() > equality_max_keys) return nullptr;
         if (!equality_column_) {
             if (!equality_rejected_.empty() && equality_rejected_[key.column]) return nullptr;
             for (std::size_t row = 0; row < rows_.size(); ++row) {
-                auto& positions = equality_rows_[std::get<std::int64_t>(rows_[row][key.column])];
+                // The snapshot rows own the text for the lifetime of this lookup.
+                auto& positions = equality_rows_[equality_value(rows_[row][key.column])];
                 if (equality_rows_.size() > equality_max_keys) {
                     equality_rows_.clear();
                     if (equality_rejected_.empty()) equality_rejected_.resize(rows_.front().size());
@@ -495,13 +548,32 @@ private:
         }
         if (*equality_column_ != key.column || equality_rows_.empty()) return nullptr;
         static const std::vector<std::uint32_t> empty;
-        const auto it = equality_rows_.find(key.value);
+        const auto it = equality_rows_.find(equality_value(key.value));
         return it == equality_rows_.end() ? &empty : &it->second;
+    }
+
+    void grouped_exact(const double* q, std::size_t limit, bool filtered, const Predicate& filter,
+                       std::priority_queue<Candidate>& best, const std::optional<ScalarEquality>& equality) const {
+        const auto* positions = equality ? matching_positions(*equality) : nullptr;
+        if (positions && positions->size() < equal_vectors_.size()) {
+            for (const auto row : *positions)
+                offer({distance_of(vector_at(row), q), ids_[row], row}, limit, best);
+            return;
+        }
+        for (const auto& group : equal_vectors_) {
+            const auto distance = distance_of(vector_at(group.front()), q);
+            for (const auto row : group) {
+                const Candidate candidate{distance, ids_[row], row};
+                // Later group members share the distance and have larger IDs.
+                if (best.size() == limit && !(candidate < best.top())) break;
+                if (!filtered || filter(rows_[row])) offer(candidate, limit, best);
+            }
+        }
     }
 
     void exact_scan(const float* qf, const double* qd, std::size_t limit, bool filtered,
                     const Predicate& filter, std::priority_queue<Candidate>& best,
-                    const std::optional<IntegerEquality>& equality) const {
+                    const std::optional<ScalarEquality>& equality) const {
         const std::size_t total = rows_.size();
         const std::size_t dims = dimensions_;
         const auto* positions = equality ? matching_positions(*equality) : nullptr;
@@ -1069,13 +1141,15 @@ private:
     std::size_t dimensions_ = 0;
     std::size_t bytes_ = 0;
     std::size_t budget_ = 0;
+    bool deferred_text_ = false;
+    std::vector<std::vector<std::uint32_t>> equal_vectors_;
     std::vector<Block> blocks_;
     std::vector<float> box_min_, box_max_;
     std::vector<Row> rows_;
     mutable std::array<Vector, 4> scratch_;
     mutable std::optional<std::size_t> equality_column_;
     mutable std::vector<bool> equality_rejected_;
-    mutable std::map<std::int64_t, std::vector<std::uint32_t>> equality_rows_;
+    mutable std::map<EqualityValue, std::vector<std::uint32_t>> equality_rows_;
     double packed_step_ = 0;
     // Upper bound on the norm of the per-row float32 to int8 residual, real units.
     float packed_residual_ = 0;

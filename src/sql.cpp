@@ -47,9 +47,9 @@ std::string lower(std::string s) {
 
 // Clinger's fast path for a plain decimal literal, restricted to the inputs
 // whose float result can be proved to be the correctly rounded one.
-// The mantissa is exact in double. Multiplying by a rounded reciprocal has
-// at most two double ULPs of error. Reject values within four ULPs of an
-// FP32 midpoint, so rounding the fast result cannot cross that boundary.
+// Converting the mantissa, representing the scale and multiplying each
+// introduce at most half an ULP at their respective precisions. Reject values
+// within eight double ULPs of an FP32 midpoint before the conversion.
 // std::from_chars handles the excluded cases.
 bool plain_coordinate(const char*& cursor, const char* end, float& value) {
     static constexpr double powers[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
@@ -145,17 +145,18 @@ bool plain_coordinate(const char*& cursor, const char* end, float& value) {
         }
         exponent += negative_exponent ? -extra : extra;
     }
-    if (mantissa > (std::uint64_t{1} << 53) || exponent < -22 || exponent > 22) return false;
-    // A nonzero accepted magnitude is between 1e-22 and 9.01e37, so it
-    // is normal and finite in both formats. Zero retains its original sign.
+    if (exponent < -22 || exponent > 22) return false;
+    // At most 19 digits fit in uint64_t. The resulting nonzero value is
+    // normal in both formats. Defer overflow-edge rounding to from_chars.
     const double scaled = static_cast<double>(mantissa)
         * (exponent < 0 ? inverse[-exponent] : powers[exponent]);
+    if (exponent > 19 && scaled >= static_cast<double>(std::numeric_limits<float>::max())) return false;
     std::uint64_t bits = 0;
     static_assert(sizeof bits == sizeof scaled, "double is 64 bit");
     std::memcpy(&bits, &scaled, sizeof bits);
     constexpr std::uint64_t midpoint = std::uint64_t{1} << 28;
     const auto low = bits & (2 * midpoint - 1);
-    if (low - (midpoint - 4) <= 8) return false;
+    if (low - (midpoint - 8) <= 16) return false;
     const float rounded = static_cast<float>(scaled);
     value = negative ? -rounded : rounded;
     cursor = at;
@@ -401,6 +402,14 @@ struct Filter {
     Op op;
     Value value;
 };
+
+std::optional<std::int64_t> primary_equality(const Schema& s, const std::vector<Filter>& filters) {
+    for (const auto& filter : filters) {
+        if (filter.column == s.primary && filter.op == Op::Equal)
+            return std::get<std::int64_t>(filter.value);
+    }
+    return std::nullopt;
+}
 
 bool matches(const std::vector<Filter>& filters, const Row& row) {
     for (const auto& f : filters) {
@@ -1106,15 +1115,18 @@ private:
         } while (accept_symbol(","));
         const auto filters = where(s);
         end();
-        changed(db_.update(table, [&](const Row& row) { return matches(filters, row); }, assignments));
+        changed(db_.update(table, [&](const Row& row) { return matches(filters, row); },
+                           assignments, primary_equality(s, filters)));
     }
 
     void erase() {
         require_word("from");
         const auto table = name();
-        const auto filters = where(db_.schema(table));
+        const auto& s = db_.schema(table);
+        const auto filters = where(s);
         end();
-        changed(db_.erase(table, [&](const Row& row) { return matches(filters, row); }));
+        changed(db_.erase(table, [&](const Row& row) { return matches(filters, row); },
+                          primary_equality(s, filters)));
     }
 
     RawExpr expression(bool projection) {
@@ -1191,21 +1203,24 @@ private:
         }
         end();
 
-        if (limit && *limit != 0 && order.size() == 1
+        const auto primary_key = primary_equality(s, filters);
+        if (!primary_key && limit && *limit != 0 && order.size() == 1
             && !order[0].descending && order[0].expr.query) {
             const auto& key = order[0].expr;
-            std::optional<IntegerEquality> equality;
-            if (filters.size() == 1 && filters[0].op == Op::Equal) {
-                if (const auto* value = std::get_if<std::int64_t>(&filters[0].value))
-                    equality = IntegerEquality{filters[0].column, *value};
-            }
-            bool materialize_vector = false;
+            const auto equality = filters.size() == 1 && filters[0].op == Op::Equal
+                ? std::optional<ScalarEquality>{{filters[0].column, filters[0].value}}
+                : std::nullopt;
+            VectorQueryColumns columns;
+            columns.filter_wide_text = std::any_of(filters.begin(), filters.end(), [&](const Filter& filter) {
+                return s.columns[filter.column].may_defer_text();
+            });
             std::vector<bool> same_distance;
             same_distance.reserve(projection.size());
             for (const auto& e : projection) {
                 const bool reuse = e.column == key.column && e.query == key.query;
                 same_distance.push_back(reuse);
-                materialize_vector |= e.column == key.column && !reuse;
+                columns.return_vector |= e.column == key.column && !reuse;
+                columns.return_wide_text |= s.columns[e.column].may_defer_text();
             }
 
             std::uint64_t count = 0;
@@ -1221,7 +1236,7 @@ private:
                 return true;
             };
             if (db_.scan_vector_index(s, key.column, *key.query, static_cast<std::size_t>(*limit),
-                    approximate_, !filters.empty(), materialize_vector,
+                    approximate_, !filters.empty(), columns,
                     [&](const Row& row) { return matches(filters, row); }, emit, equality)) {
                 if (count == 0) result_header(projection);
                 out_.end(count);
@@ -1271,7 +1286,7 @@ private:
                 }
                 return true;
             };
-            db_.scan(s, consume);
+            db_.scan(s, consume, primary_key);
         }
         if (sorter) {
             // Prepare (including intermediate merges) before the result header

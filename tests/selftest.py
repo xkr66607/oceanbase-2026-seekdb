@@ -214,6 +214,22 @@ class MiniVectorDBTest(unittest.TestCase):
         self.assertEqual(batch(self.data, "CREATE VECTOR INDEX another ON docs(e);")[1].split("\t")[1],
                          "INDEX_EXISTS")
 
+    def test_primary_key_lookup_sees_transaction_overlay(self):
+        with JsonSession(self.data) as s:
+            s.execute("CREATE TABLE t(id BIGINT PRIMARY KEY, tag VARCHAR(8), v VECTOR(2));")
+            s.execute("INSERT INTO t VALUES (0,'old',[1,0]),(4,'other',[0,0]);")
+            query = "SELECT tag,L2_DISTANCE(v,[0,0]) AS d FROM t WHERE id=0 ORDER BY d LIMIT 1;"
+            self.assertEqual(s.execute(query)["rows"], [["old", 1]])
+            s.execute("BEGIN;")
+            self.assertEqual(s.execute("UPDATE t SET tag='new' WHERE id=0 AND id=4;")["affected_rows"], 0)
+            self.assertEqual(s.execute("DELETE FROM t WHERE id=0 AND tag='old';")["affected_rows"], 1)
+            self.assertEqual(s.execute(query)["rows"], [])
+            s.execute("INSERT INTO t VALUES (0,'new',[3,4]);")
+            self.assertEqual(s.execute(query)["rows"], [["new", 5]])
+            s.execute("ROLLBACK;")
+            self.assertEqual(s.execute(query)["rows"], [["old", 1]])
+            s.shutdown()
+
     def test_commit_ack_and_abandoned_transaction_survive_process_kills(self):
         with process(self.data) as (_, send, receive):
             self.assertEqual(send("CREATE TABLE t (id BIGINT PRIMARY KEY, v VARCHAR(8));"), "OK\t0")
@@ -410,6 +426,48 @@ class MiniVectorDBTest(unittest.TestCase):
             with JsonSession(directory) as session:
                 verify(session)
                 session.shutdown()
+
+    def test_wide_snapshot_and_text_filter_after_rebuild(self):
+        long_text = "中" * 342
+        vector = [0.5] + [0] * 31
+        zero = [0] * 32
+        sql = f"SELECT * FROM t WHERE tag='中' ORDER BY L2_DISTANCE(v,{zero}) LIMIT 2;"
+        wide_filter = f"SELECT id FROM t WHERE body='' ORDER BY L2_DISTANCE(v,{zero}) LIMIT 2;"
+        rows = [[4, "中", "", vector], [7, "中", long_text, vector]]
+
+        with JsonSession(self.data) as s:
+            self.assertTrue(s.execute("CREATE TABLE t (id BIGINT PRIMARY KEY, tag VARCHAR(8),"
+                                      "body VARCHAR(4096), v VECTOR(32));")["ok"])
+            self.assertTrue(s.execute(f"INSERT INTO t VALUES (7,'中','{long_text}',{vector}),"
+                                      f"(4,'中','',{vector}),(3,'😀','{long_text}',{zero});")["ok"])
+            self.assertTrue(s.execute("CREATE VECTOR INDEX ix ON t(v);")["ok"])
+            self.assertEqual(s.execute(sql)["rows"], rows)
+            self.assertEqual(s.execute(sql, mode="ann")["rows"], rows)
+            self.assertEqual(s.execute(wide_filter)["rows"], [[4]])
+
+            self.assertTrue(s.execute(f"UPDATE t SET tag='中',body='changed',v={zero} WHERE id=3;")["ok"])
+            rows = [[3, "中", "changed", zero], rows[0]]
+            self.assertEqual(s.execute(sql)["rows"], rows)
+            self.assertEqual(s.execute(wide_filter)["rows"], [[4]])
+            s.shutdown()
+        with JsonSession(self.data) as s:
+            self.assertEqual(s.execute(sql)["rows"], rows)
+            self.assertEqual(s.execute(wide_filter)["rows"], [[4]])
+
+    def test_long_vector_literals_round_at_float32_boundaries(self):
+        literals = ("1.000000059604644775", "1.000000059604644776",
+                    "9300000000000000001e-19", "3.402823466385288598e38",
+                    "0.0000000000000000001", "-1.000000059604644776")
+        bits = [0x3f800000, 0x3f800001, 0x3f6e147b, 0x7f7fffff, 0x1fec1e4a, 0xbf800001]
+        array = "[" + ",".join(literals) + "]"
+        with JsonSession(self.data) as s:
+            self.assertTrue(s.execute("CREATE TABLE t(id BIGINT PRIMARY KEY, v VECTOR(6));")["ok"])
+            self.assertTrue(s.execute(f"INSERT INTO t VALUES (1,{array}),(2,'{array}');")["ok"])
+            self.assertFalse(s.execute("INSERT INTO t VALUES (3,[3.4028236e38,0,0,0,0,0]);")["ok"])
+            rows = s.execute("SELECT v FROM t ORDER BY id;")["rows"]
+            self.assertEqual(len(rows), 2)
+            for (vector,) in rows:
+                self.assertEqual([struct.unpack("<I", struct.pack("<f", x))[0] for x in vector], bits)
 
     def test_topk_distance_ties_follow_primary_key(self):
         setup = ["CREATE TABLE t (id BIGINT PRIMARY KEY, g BIGINT, e VECTOR(2));",
