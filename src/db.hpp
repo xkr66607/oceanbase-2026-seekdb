@@ -8,6 +8,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -22,7 +23,9 @@ public:
 
 enum class Kind : std::uint8_t { Bigint = 1, Varchar, Vector };
 using Vector = std::vector<float>;
-using Value = std::variant<std::int64_t, std::string, Vector, double>;
+// Borrowed vector bytes are confined to an index that pins its journal mapping.
+struct JournalVector { std::string_view bytes; bool half; };
+using Value = std::variant<std::int64_t, std::string, Vector, double, JournalVector>;
 using Row = std::vector<Value>;
 
 struct Column {

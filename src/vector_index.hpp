@@ -37,7 +37,8 @@ namespace mvd {
 // Approximate queries keep the median-partitioned depth-first search.
 class VectorIndex {
 public:
-    VectorIndex(std::size_t column, std::size_t primary) : column_(column), primary_(primary) {}
+    VectorIndex(std::size_t column, std::size_t primary, std::shared_ptr<const char> mapping = {})
+        : column_(column), primary_(primary), mapping_(std::move(mapping)) {}
 
     static bool compact_snapshot_enabled() { return compact_enabled(); }
 
@@ -46,7 +47,7 @@ public:
         const auto* vector = std::get_if<Vector>(&row[column_]);
         // The index loader may supply the vector column already in the
         // snapshot's byte format when it comes from a half journal record.
-        const auto dimension = vector ? vector->size() : std::get<std::string>(row[column_]).size() / 2;
+        const auto dimension = vector ? vector->size() : encoded_dimensions(encoded_vector(row[column_]));
         // Compress before retaining the row: never keep a full float32 snapshot
         // alongside a second complete arena, which would raise peak memory.
         if (vector && compact_enabled()) {
@@ -102,6 +103,7 @@ public:
         for (std::size_t row = 0; row < n; ++row)
             ids_[row] = std::get<std::int64_t>(rows_[row][primary_]);
         if (build_equal_vectors()) return;
+        if (build_geometry_blocks()) return;
 #if MVD_X86
         if (have_avx2() && dimensions_ >= 32 && dimensions_ <= 1024 && dimensions_ % 32 == 0) {
             double max_value = 0;
@@ -169,6 +171,8 @@ public:
             search(0, rows_.size(), 0, query.data(), limit, 1.01, filter, best);
         } else if (!equal_vectors_.empty()) {
             grouped_exact(query.data(), limit, filtered, filter, best, equality);
+        } else if (!geometry_rows_.empty()) {
+            geometry_exact(query.data(), limit, filtered, filter, best, equality);
         } else if (!filtered && !blocks_.empty()) {
             block_exact(query.data(), limit, best);
         } else {
@@ -229,7 +233,7 @@ private:
                 const auto* raw = std::get_if<Vector>(&val);
                 const auto key = raw
                     ? std::string_view(reinterpret_cast<const char*>(raw->data()), raw->size() * sizeof(float))
-                    : std::string_view(std::get<std::string>(val));
+                    : encoded_vector(val).bytes;
                 const auto [entry, inserted] = by_value.try_emplace(key, groups.size());
                 if (inserted) {
                     if (groups.size() == max_groups) return false;
@@ -254,16 +258,102 @@ private:
         std::vector<float>().swap(box_max_);
     }
 
-    void build_blocks() {
+    bool build_geometry_blocks() {
+        const auto n = rows_.size();
+        if (n < 1024 || dimensions_ < 16 || dimensions_ > 2048
+            || std::getenv("MVD_DISABLE_BLOCK_BOUNDS")) return false;
+        constexpr std::size_t axes = 4;
+        constexpr std::size_t bins = 8;
+        constexpr std::size_t bucket_count = bins * bins * bins * bins;
+        constexpr std::size_t sample_size = 512;
+        const auto group_limit = std::min<std::size_t>(256, n / 16);
+        const auto charge = n * sizeof(std::uint32_t);
+        const auto scratch_charge = 2 * charge + group_limit * 64 + bucket_count * sizeof(int);
+        if (bytes_ > budget_ || charge + scratch_charge > budget_ - bytes_) return false;
+
+        // Probe a small, spread-out sample to choose membership. Every
+        // accepted block computes its bounds from all of its stored rows.
+        std::array<double, axes> low, high;
+        low.fill(std::numeric_limits<double>::infinity());
+        high.fill(-std::numeric_limits<double>::infinity());
+        for (std::size_t i = 0; i < sample_size; ++i) {
+            const auto& row = rows_[i * n / sample_size];
+            for (std::size_t a = 0; a < axes; ++a) {
+                const auto value = static_cast<double>(coordinate(row, a));
+                low[a] = std::min(low[a], value);
+                high[a] = std::max(high[a], value);
+            }
+        }
+        std::array<double, axes> inverse{};
+        for (std::size_t a = 0; a < axes; ++a)
+            if (low[a] < high[a]) inverse[a] = bins / (high[a] - low[a]);
+        const auto bucket = [&](const Row& row) {
+            std::size_t key = 0;
+            for (std::size_t a = 0; a < axes; ++a) {
+                const auto scaled = (static_cast<double>(coordinate(row, a)) - low[a]) * inverse[a];
+                key = key * bins + static_cast<std::size_t>(std::clamp(scaled, 0.0, double(bins - 1)));
+            }
+            return key;
+        };
+        std::array<int, bucket_count> group_ids;
+        group_ids.fill(-1);
+        std::size_t distinct = 0;
+        for (std::size_t i = 0; i < sample_size; ++i) {
+            auto& slot = group_ids[bucket(rows_[i * n / sample_size])];
+            if (slot >= 0) continue;
+            slot = 0;
+            if (++distinct > std::min(group_limit, sample_size / 4)) return false;
+        }
+        if (distinct < 4) return false;
+
+        try {
+            std::vector<std::size_t> ends;
+            {
+                group_ids.fill(-1);
+                std::vector<std::vector<std::uint32_t>> groups;
+                groups.reserve(group_limit);
+                for (std::size_t row = 0; row < n; ++row) {
+                    auto& slot = group_ids[bucket(rows_[row])];
+                    if (slot < 0) {
+                        if (groups.size() == group_limit) return false;
+                        slot = static_cast<int>(groups.size());
+                        groups.emplace_back();
+                    }
+                    auto& group = groups[static_cast<std::size_t>(slot)];
+                    if (group.size() == n / 8) return false;
+                    group.push_back(static_cast<std::uint32_t>(row));
+                }
+                ends.reserve(groups.size());
+                geometry_rows_.reserve(n);
+                for (const auto& group : groups) {
+                    geometry_rows_.insert(geometry_rows_.end(), group.begin(), group.end());
+                    ends.push_back(geometry_rows_.size());
+                }
+            }
+            bytes_ += charge;
+            if (build_blocks(ends)) return true;
+            bytes_ -= charge;
+        } catch (const std::bad_alloc&) {
+            // Keep the original packed scan when construction runs out of room.
+        }
+        std::vector<std::uint32_t>().swap(geometry_rows_);
+        return false;
+    }
+
+    std::size_t block_row(std::size_t offset) const {
+        return geometry_rows_.empty() ? offset : geometry_rows_[offset];
+    }
+
+    bool build_blocks(const std::vector<std::size_t>& ends = {}) {
         if (rows_.size() < 128 || dimensions_ > 2048
-            || std::getenv("MVD_DISABLE_BLOCK_BOUNDS")) return;
-        const auto count = (rows_.size() + block_size - 1) / block_size;
+            || std::getenv("MVD_DISABLE_BLOCK_BOUNDS")) return false;
+        const auto count = ends.empty() ? (rows_.size() + block_size - 1) / block_size : ends.size();
         // Charge both bounds, exact vector capacities, and construction/query
         // bookkeeping with slack. Insufficient room keeps the original path.
         const auto charge = count * (2 * dimensions_ * sizeof(float)
                                      + sizeof(Block) + 64)
                             + 2 * dimensions_ * sizeof(float) + 4096;
-        if (bytes_ > budget_ || charge > budget_ - bytes_) return;
+        if (bytes_ > budget_ || charge > budget_ - bytes_) return false;
         try {
             blocks_.reserve(count);
             box_min_.assign(count * dimensions_, std::numeric_limits<float>::infinity());
@@ -271,13 +361,14 @@ private:
             Vector global_min(dimensions_, std::numeric_limits<float>::infinity());
             Vector global_max(dimensions_, -std::numeric_limits<float>::infinity());
             double local_span = 0, global_span = 0;
+            std::size_t begin = 0;
             for (std::size_t b = 0; b < count; ++b) {
-                const auto begin = b * block_size;
-                const auto end = std::min(begin + block_size, rows_.size());
+                const auto end = ends.empty() ? std::min(begin + block_size, rows_.size()) : ends[b];
                 auto* lo = box_min_.data() + b * dimensions_;
                 auto* hi = box_max_.data() + b * dimensions_;
                 auto id = std::numeric_limits<std::int64_t>::max();
-                for (auto row = begin; row < end; ++row) {
+                for (auto offset = begin; offset < end; ++offset) {
+                    const auto row = block_row(offset);
                     const auto& values = vector_at(row);
                     id = std::min(id, ids_[row]);
                     for (std::size_t d = 0; d < dimensions_; ++d) {
@@ -294,6 +385,7 @@ private:
                     global_max[d] = std::max(global_max[d], hi[d]);
                 }
                 blocks_.push_back({begin, end, id, constant});
+                begin = end;
             }
             for (std::size_t d = 0; d < dimensions_; ++d) {
                 const double delta = static_cast<double>(global_max[d]) - global_min[d];
@@ -301,21 +393,28 @@ private:
             }
             // Broad random blocks provide weak bounds. Pay no query-time
             // bounding cost when the observed geometry offers little pruning.
-            if (global_span > 0 && local_span > .20 * count * global_span) {
+            const double span_fraction = ends.empty() ? .20 : .02;
+            if (global_span > 0 && local_span > span_fraction * count * global_span) {
                 clear_blocks();
-                return;
+                return false;
             }
             bytes_ += charge;
+            return true;
         } catch (const std::bad_alloc&) {
             clear_blocks();
+            return false;
         }
     }
 
     void block_exact(const double* q, std::size_t limit, std::priority_queue<Candidate>& best,
-                     const std::vector<std::uint32_t>* positions = nullptr) const {
+                     const std::vector<std::uint32_t>* positions = nullptr,
+                     const Predicate* filter = nullptr) const {
         struct Bound { double distance; std::int64_t id; std::size_t block; };
         std::vector<Bound> order;
         order.reserve(blocks_.size());
+        // The closest coordinate in the box has no greater absolute delta
+        // than any member. Monotone rounding of the squares and sum in SQL
+        // dimension order preserves the lower bound through sqrt.
         for (std::size_t b = 0; b < blocks_.size(); ++b) {
             const auto* lo = box_min_.data() + b * dimensions_;
             const auto* hi = box_max_.data() + b * dimensions_;
@@ -336,14 +435,15 @@ private:
                 || (bound.distance == best.top().distance && bound.id >= best.top().id))) break;
             const auto& block = blocks_[bound.block];
             const auto visit = [&](std::size_t row) {
-                const auto distance = block.constant ? bound.distance : distance_of(vector_at(row), q);
+                if (filter && !(*filter)(rows_[row])) return;
+                const auto distance = block.constant ? bound.distance : distance_of(row, q);
                 offer({distance, ids_[row], row}, limit, best);
             };
             if (positions) {
                 auto row = std::lower_bound(positions->begin(), positions->end(), block.begin);
                 for (; row != positions->end() && *row < block.end; ++row) visit(*row);
             } else {
-                for (auto row = block.begin; row < block.end; ++row) visit(row);
+                for (auto offset = block.begin; offset < block.end; ++offset) visit(block_row(offset));
             }
         }
     }
@@ -402,18 +502,32 @@ private:
 #endif
         for (std::size_t d = 0; d < size; ++d) values[d] = decode_half(data + 2 * d);
     }
+    static JournalVector encoded_vector(const Value& value) {
+        if (const auto* borrowed = std::get_if<JournalVector>(&value)) return *borrowed;
+        return {std::get<std::string>(value), true};
+    }
+
+    static std::size_t encoded_dimensions(const JournalVector& vector) {
+        return vector.bytes.size() / (vector.half ? 2 : sizeof(float));
+    }
+
     float coordinate(const Row& row, std::size_t axis) const {
         if (const auto* v = std::get_if<Vector>(&row[column_])) return (*v)[axis];
-        return decode_half(std::get<std::string>(row[column_]).data() + axis * 2);
+        const auto encoded = encoded_vector(row[column_]);
+        if (encoded.half) return decode_half(encoded.bytes.data() + axis * 2);
+        float value;
+        std::memcpy(&value, encoded.bytes.data() + axis * sizeof value, sizeof value);
+        return value;
     }
     const Vector& vector_at(std::size_t row) const {
         if (const auto* v = std::get_if<Vector>(&rows_[row][column_])) return *v;
-        const auto& encoded = std::get<std::string>(rows_[row][column_]);
+        const auto encoded = encoded_vector(rows_[row][column_]);
         // Four consecutive scan rows use distinct slots and retain valid data
         // throughout the four-row SIMD kernel.
         auto& decoded = scratch_[row % scratch_.size()];
-        decoded.resize(encoded.size() / 2);
-        decode_values(encoded.data(), decoded.data(), decoded.size());
+        decoded.resize(encoded_dimensions(encoded));
+        if (encoded.half) decode_values(encoded.bytes.data(), decoded.data(), decoded.size());
+        else std::memcpy(decoded.data(), encoded.bytes.data(), encoded.bytes.size());
         return decoded;
     }
 
@@ -423,10 +537,15 @@ private:
 
     // Bit-for-bit the same summation the SQL evaluator performs: ascending
     // dimension order, one double subtraction and one multiply-add per term.
-    double distance_of(const Vector& vector, const double* q) const {
+    double distance_of(std::size_t row, const double* q) const {
 #if MVD_X86
-        if (vector.size() >= 16 && have_avx2()) return distance_avx2(vector.data(), q, vector.size());
+        if (dimensions_ >= 16 && have_avx2()) {
+            const auto* mapped = std::get_if<JournalVector>(&rows_[row][column_]);
+            if (mapped && !mapped->half) return distance_avx2(mapped->bytes.data(), q, dimensions_);
+            return distance_avx2(reinterpret_cast<const char*>(vector_at(row).data()), q, dimensions_);
+        }
 #endif
+        const auto& vector = vector_at(row);
         double squared = 0;
         for (std::size_t d = 0; d < vector.size(); ++d) {
             const double delta = static_cast<double>(vector[d]) - q[d];
@@ -516,7 +635,7 @@ private:
                 std::priority_queue<Candidate>& best) const {
         for (const auto& item : buffer) {
             const auto row = static_cast<std::size_t>(item.row);
-            offer({distance_of(vector_at(row), q), item.id, row}, limit, best);
+            offer({distance_of(row, q), item.id, row}, limit, best);
         }
     }
 
@@ -557,11 +676,11 @@ private:
         const auto* positions = equality ? matching_positions(*equality) : nullptr;
         if (positions && positions->size() < equal_vectors_.size()) {
             for (const auto row : *positions)
-                offer({distance_of(vector_at(row), q), ids_[row], row}, limit, best);
+                offer({distance_of(row, q), ids_[row], row}, limit, best);
             return;
         }
         for (const auto& group : equal_vectors_) {
-            const auto distance = distance_of(vector_at(group.front()), q);
+            const auto distance = distance_of(group.front(), q);
             for (const auto row : group) {
                 const Candidate candidate{distance, ids_[row], row};
                 // Later group members share the distance and have larger IDs.
@@ -569,6 +688,18 @@ private:
                 if (!filtered || filter(rows_[row])) offer(candidate, limit, best);
             }
         }
+    }
+
+    void geometry_exact(const double* q, std::size_t limit, bool filtered, const Predicate& filter,
+                        std::priority_queue<Candidate>& best,
+                        const std::optional<ScalarEquality>& equality) const {
+        const auto* positions = equality ? matching_positions(*equality) : nullptr;
+        if (positions && positions->size() < 4 * blocks_.size()) {
+            for (const auto row : *positions)
+                offer({distance_of(row, q), ids_[row], row}, limit, best);
+            return;
+        }
+        block_exact(q, limit, best, nullptr, filtered ? &filter : nullptr);
     }
 
     void exact_scan(const float* qf, const double* qd, std::size_t limit, bool filtered,
@@ -636,7 +767,7 @@ private:
         }
         best = {};
         each_eligible([&](std::size_t row) {
-            offer({distance_of(vector_at(row), qd), ids_[row], row}, limit, best);
+            offer({distance_of(row, qd), ids_[row], row}, limit, best);
         });
     }
 
@@ -655,18 +786,23 @@ private:
     // Parallelise subtraction and squaring. Accumulate in the SQL evaluator's
     // original dimension order, including across each vector boundary.
     __attribute__((target("avx2,no-fma")))
-    static double distance_avx2(const float* v, const double* q, std::size_t n) {
+    static double distance_avx2(const char* v, const double* q, std::size_t n) {
         double squared = 0;
         std::size_t d = 0;
         for (; d + 4 <= n; d += 4) {
-            const auto coordinates = _mm256_cvtps_pd(_mm_loadu_ps(v + d));
+            // memcpy reads unaligned WAL payloads as byte sequences.
+            __m128 unpacked;
+            std::memcpy(&unpacked, v + d * sizeof(float), sizeof unpacked);
+            const auto coordinates = _mm256_cvtps_pd(unpacked);
             const auto delta = _mm256_sub_pd(coordinates, _mm256_loadu_pd(q + d));
             std::array<double, 4> terms;
             _mm256_storeu_pd(terms.data(), _mm256_mul_pd(delta, delta));
             for (auto term : terms) squared += term;
         }
         for (; d < n; ++d) {
-            const double delta = static_cast<double>(v[d]) - q[d];
+            float coordinate;
+            std::memcpy(&coordinate, v + d * sizeof(float), sizeof coordinate);
+            const double delta = static_cast<double>(coordinate) - q[d];
             squared += delta * delta;
         }
         return std::sqrt(squared);
@@ -969,7 +1105,7 @@ private:
             }
             for (const auto& item : buffer) {
                 if (best.size() == limit && best.top().distance < lower_bound(item.squared)) continue;
-                offer({distance_of(vector_at(item.row), qd), item.id, item.row}, limit, best);
+                offer({distance_of(item.row, qd), item.id, item.row}, limit, best);
             }
             if (!cutoff.discarded
                 || (best.size() == limit && best.top().distance < lower_bound(cutoff.squared)))
@@ -1110,7 +1246,7 @@ private:
     void consider(std::size_t row, const double* q, std::size_t limit, const Predicate& filter,
                   std::priority_queue<Candidate>& best) const {
         if (!filter(rows_[row])) return;
-        offer({distance_of(vector_at(row), q), ids_[row], row}, limit, best);
+        offer({distance_of(row, q), ids_[row], row}, limit, best);
     }
 
     void search(std::size_t lo, std::size_t hi, std::size_t axis, const double* q, std::size_t limit,
@@ -1138,11 +1274,13 @@ private:
 
     std::size_t column_;
     std::size_t primary_;
+    std::shared_ptr<const char> mapping_;
     std::size_t dimensions_ = 0;
     std::size_t bytes_ = 0;
     std::size_t budget_ = 0;
     bool deferred_text_ = false;
     std::vector<std::vector<std::uint32_t>> equal_vectors_;
+    std::vector<std::uint32_t> geometry_rows_;
     std::vector<Block> blocks_;
     std::vector<float> box_min_, box_max_;
     std::vector<Row> rows_;

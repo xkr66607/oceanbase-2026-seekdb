@@ -16,6 +16,7 @@
 #include <io.h>
 #include <sys/stat.h>
 #else
+#include <sys/mman.h>
 #include <unistd.h>
 #endif
 
@@ -129,6 +130,13 @@ public:
         return s;
     }
     std::string str() { return std::string(str_view()); }
+    JournalVector vector_view(std::uint32_t dimension, bool half) {
+        const auto size = std::size_t(dimension) * (half ? 2 : sizeof(float));
+        require(size);
+        const auto bytes = data_.substr(offset_, size);
+        offset_ += size;
+        return {bytes, half};
+    }
     std::string half_bytes(std::uint32_t dimension) {
         const auto bytes = std::size_t(dimension) * 2;
         require(bytes);
@@ -267,6 +275,35 @@ public:
 
     std::uint64_t end() const { return end_; }
     const std::filesystem::path& directory() const { return directory_; }
+
+    std::shared_ptr<const char> map_snapshot() {
+#ifndef _WIN32
+        constexpr std::size_t minimum = 256 * 1024;
+        constexpr std::size_t maximum = 8 * 1024 * 1024;
+        if (end_ < minimum || end_ > maximum || !pending_.empty() || !little_endian()) return {};
+        // Keep at most one mapping alive. A snapshot holds it until that table
+        // is invalidated. The committed prefix is immutable across appends and
+        // only the uncommitted suffix can be truncated while it is in use.
+        if (auto mapped = snapshot_mapping_.lock()) {
+            if (snapshot_bytes_ == end_) return mapped;
+            return {};
+        }
+        const auto bytes = static_cast<std::size_t>(end_);
+        void* address = ::mmap(nullptr, bytes, PROT_READ, MAP_SHARED, fd_, 0);
+        if (address == MAP_FAILED) return {};
+        try {
+            auto mapped = std::shared_ptr<const char>(static_cast<const char*>(address), [bytes](const char* p) {
+                ::munmap(const_cast<char*>(p), bytes);
+            });
+            snapshot_mapping_ = mapped;
+            snapshot_bytes_ = bytes;
+            return mapped;
+        } catch (const std::bad_alloc&) {
+            // The shared_ptr constructor already invoked the unmap deleter.
+        }
+#endif
+        return {};
+    }
 
     Location append(Record type, const std::string& payload) {
         if (payload.size() > max_frame) throw SqlError("TOO_LARGE", "record exceeds the journal limit");
@@ -440,6 +477,8 @@ private:
     std::uint64_t end_ = 0;
     std::filesystem::path directory_;
     std::string pending_;
+    std::weak_ptr<const char> snapshot_mapping_;
+    std::size_t snapshot_bytes_ = 0;
     std::string window_;
     std::uint64_t window_start_ = 0;
     std::size_t window_filled_ = 0;
@@ -526,6 +565,7 @@ Record encode_row(std::string& b, const Schema& s, std::int64_t id, const Row& r
 struct SnapshotLoad {
     std::size_t vector_column;
     bool compact_vectors;
+    std::string_view mapped;
     bool deferred_text = false;
 };
 
@@ -555,9 +595,13 @@ Row decode_row(const Schema& s, std::string_view bytes, bool half, SnapshotLoad*
             break;
         }
         case Kind::Vector:
-            if (half && snapshot && snapshot->vector_column == i && snapshot->compact_vectors)
+            if (snapshot && snapshot->vector_column == i && !snapshot->mapped.empty()) {
+                row.emplace_back(d.vector_view(s.columns[i].size, half));
+            } else if (half && snapshot && snapshot->vector_column == i && snapshot->compact_vectors) {
                 row.emplace_back(d.half_bytes(s.columns[i].size));
-            else row.emplace_back(d.vec(s.columns[i].size, half));
+            } else {
+                row.emplace_back(d.vec(s.columns[i].size, half));
+            }
             break;
         }
     }
@@ -612,20 +656,35 @@ struct Database::Impl {
         const auto col = std::find_if(s.columns.begin(), s.columns.end(),
             [](const Column& c) { return c.kind == Kind::Vector; });
         if (col == s.columns.end()) return nullptr;
-        auto index = std::make_unique<VectorIndex>(static_cast<std::size_t>(col - s.columns.begin()), s.primary);
-        bool fits = true;
+        const auto column = static_cast<std::size_t>(col - s.columns.begin());
+        const bool compact = VectorIndex::compact_snapshot_enabled();
         const auto budget = index_budget - index_bytes;
-        SnapshotLoad load{index->column(), VectorIndex::compact_snapshot_enabled()};
-        scan_snapshot(s, load, [&](Row&& row) {
-            fits = index->add(std::move(row), budget);
-            return fits;
-        });
-        if (fits) {
+        const auto build = [&](std::shared_ptr<const char> mapping) -> std::unique_ptr<VectorIndex> {
+            const auto bytes = mapping ? std::string_view(mapping.get(), journal.end()) : std::string_view{};
+            auto index = std::make_unique<VectorIndex>(column, s.primary, std::move(mapping));
+            SnapshotLoad load{column, compact, bytes};
+            bool fits = true;
+            scan_snapshot(s, load, [&](Row&& row) {
+                fits = index->add(std::move(row), budget);
+                return fits;
+            });
+            if (!fits) return {};
             index->build(load.deferred_text);
-            index_bytes += index->bytes();
+            return index;
+        };
+        auto mapping = compact && col->size >= 32 && std::getenv("MVD_DISABLE_MAPPED_INDEX") == nullptr
+            ? journal.map_snapshot() : std::shared_ptr<const char>{};
+        std::unique_ptr<VectorIndex> index;
+        if (mapping) {
+            try {
+                index = build(std::move(mapping));
+            } catch (const std::bad_alloc&) {
+                index = build({});
+            }
         } else {
-            index.reset();
+            index = build({});
         }
+        if (index) index_bytes += index->bytes();
         return indexes.emplace(s.name, std::move(index)).first->second.get();
     }
 
@@ -791,6 +850,14 @@ struct Database::Impl {
         // Only called for committed tables. Physical order lets a rebuild use
         // sequential reads even after updates or out-of-order inserts.
         const auto& rows = tables.at(s.name).rows;
+        if (!snapshot.mapped.empty()) {
+            for (const auto& entry : rows) {
+                const auto& loc = entry.second;
+                const auto payload = snapshot.mapped.substr(loc.offset, loc.size);
+                if (!visit(decode_row(s, payload, loc.half, &snapshot))) break;
+            }
+            return;
+        }
         const bool in_order = std::is_sorted(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
             return a.second.offset < b.second.offset;
         });

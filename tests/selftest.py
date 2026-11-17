@@ -427,6 +427,67 @@ class MiniVectorDBTest(unittest.TestCase):
                 verify(session)
                 session.shutdown()
 
+    def test_cluster_bounds_keep_exact_order_for_filtered_queries(self):
+        rng = random.Random(249303)
+        centers = [[-1 if cluster & (1 << (d % 4)) else 1 for d in range(32)]
+                   for cluster in range(16)]
+        rows = []
+        for i in range(1536):
+            center = centers[i % len(centers)]
+            vector = [f32(x + rng.randrange(-2, 3) / 1024) for x in center]
+            group = 7 if i == 1201 else i % 4
+            rows.append((i - 768, group, vector))
+        rng.shuffle(rows)
+        with JsonSession(self.data) as s:
+            self.assertTrue(s.execute("CREATE TABLE t(id BIGINT PRIMARY KEY,g BIGINT,v VECTOR(32));")["ok"])
+            for start in range(0, len(rows), 96):
+                batch_values = ",".join(f"({pk},{group},{v})" for pk, group, v in rows[start:start + 96])
+                self.assertTrue(s.execute(f"INSERT INTO t VALUES {batch_values};")["ok"])
+            self.assertTrue(s.execute("CREATE VECTOR INDEX ix ON t(v);")["ok"])
+            for q in (centers[0], centers[5], [0] * 32):
+                for group in (None, 1, 7, 8):
+                    where = "" if group is None else f"WHERE g={group} "
+                    sql = f"SELECT id,L2_DISTANCE(v,{q}) AS d FROM t {where}ORDER BY d LIMIT 10;"
+                    truth = sorted((math.dist(vector, q), pk) for pk, g, vector in rows
+                                   if group is None or g == group)[:10]
+                    actual = s.execute(sql)["rows"]
+                    self.assertEqual([pk for pk, _ in actual], [pk for _, pk in truth])
+                    for (_, got), (expected, _) in zip(actual, truth, strict=True):
+                        self.assertAlmostEqual(got, expected, places=12)
+            s.shutdown()
+
+    def test_vector_snapshot_across_other_table_changes(self):
+        zero = [0.0] * 129
+        half_vector = [0.5] + zero[1:]
+        float_vector = [f32(0.1)] + zero[1:]
+        top = f"SELECT id,v FROM a WHERE g=1 ORDER BY L2_DISTANCE(v,{zero}) LIMIT 1;"
+        with JsonSession(self.data) as s:
+            for table in ("a", "b"):
+                self.assertTrue(s.execute(f"CREATE TABLE {table}(id BIGINT PRIMARY KEY,g BIGINT,"
+                                          f"v VECTOR({len(zero)}));")["ok"])
+            for start in range(0, 1024, 64):
+                values = ",".join(f"({i},1,{half_vector if i % 2 == 0 else float_vector})"
+                                  for i in range(start, start + 64))
+                self.assertTrue(s.execute(f"INSERT INTO a VALUES {values};")["ok"])
+            self.assertTrue(s.execute("CREATE VECTOR INDEX ix ON a(v);")["ok"])
+            self.assertEqual(s.execute(top)["rows"][0][0], 1)
+            self.assertEqual(f32(s.execute(top)["rows"][0][1][0]), float_vector[0])
+
+            s.execute("BEGIN;")
+            self.assertTrue(s.execute(f"INSERT INTO b VALUES (1,1,{zero});")["ok"])
+            self.assertEqual(s.execute(top)["rows"][0][0], 1)
+            s.execute("ROLLBACK;")
+            self.assertEqual(s.execute(top)["rows"][0][0], 1)
+
+            self.assertTrue(s.execute(f"INSERT INTO b VALUES (2,1,{zero});")["ok"])
+            self.assertEqual(s.execute(f"SELECT id FROM b ORDER BY L2_DISTANCE(v,{zero}) LIMIT 1;")["rows"], [[2]])
+            self.assertEqual(s.execute(top)["rows"][0][0], 1)
+            self.assertTrue(s.execute(f"UPDATE a SET v={zero} WHERE id=8;")["ok"])
+            self.assertEqual(s.execute(top)["rows"], [[8, zero]])
+            # Exiting the session kills the writer after the success response.
+        with JsonSession(self.data) as s:
+            self.assertEqual(s.execute(top)["rows"], [[8, zero]])
+
     def test_wide_snapshot_and_text_filter_after_rebuild(self):
         long_text = "中" * 342
         vector = [0.5] + [0] * 31
