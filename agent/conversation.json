@@ -1,0 +1,252 @@
+{
+  "contest": "OceanBase 2026 决赛",
+  "scope": "基于 seekdb 的图文混合检索与性能优化",
+  "official_commit": "d2742de15b38bef704d6cacb13b822d893f954f6",
+  "recording": "保留关键对话原文与工具短输出。复盘由 Codex 整理，参赛者话语按原文归属。",
+  "records": [
+    {
+      "id": "r001",
+      "role": "user",
+      "speaker": "参赛者",
+      "content": "你直接开始执行"
+    },
+    {
+      "id": "r002",
+      "role": "assistant",
+      "speaker": "Codex",
+      "content": "查到一个会影响压测的差异。官方清单里的 30 个文件有 27 个摘要匹配，3 份 CSV 与官方 Git 文件逐字节相同，却对不上清单。我也试过常见换行格式，均未匹配。功能自测可以继续，性能测试会保留原有完整性校验。"
+    },
+    {
+      "id": "r003",
+      "role": "assistant",
+      "speaker": "Codex",
+      "content": "已定位这 3 份 CSV 的差异。官方清单要求记录之间用 CRLF，带引号的字段内部仍用 LF。按这个规则在独立副本还原后，30 份文件全部通过官方 SHA-256 校验，CSV 解析结果也逐字段一致。测试会使用该副本，仓库、驱动和清单保持原样。"
+    },
+    {
+      "id": "r004",
+      "role": "tool",
+      "speaker": "本地验证",
+      "content": "validate_plan PASS: 30 file hashes, 128 searches, ['static', 'update']",
+      "artifact": "fixture-official-validation.log",
+      "source_commit": "c41d1c5005ab8df538765e1a5e477191ddf089e2"
+    },
+    {
+      "id": "r005",
+      "role": "tool",
+      "speaker": "官方 mysqltest",
+      "content": "slice 0 finished: cases=8, failed=3, success=False",
+      "artifact": "mysqltest-baseline.log",
+      "source_commit": "723eee46c4083c088c47e1176f3e4cb5f09fe3c9"
+    },
+    {
+      "id": "r006",
+      "role": "assistant",
+      "speaker": "Codex",
+      "content": "官方基线跑完了，8 项中通过 5 项。独立复现还看到两处具体问题：`COPY` 给 `UNION ALL` 查询写出了空表头，适配器则在创建包含 `NULLIF` 的 AI 列时被拒绝，压测还没开始计时。我会先修这些准入问题，复测通过后再看性能。"
+    },
+    {
+      "id": "r007",
+      "role": "tool",
+      "speaker": "本地独立 SQL 复现",
+      "content": "Read error: (4070, 'Invalid data')",
+      "artifact": "copy-csv-baseline.log",
+      "source_commit": "723eee46c4083c088c47e1176f3e4cb5f09fe3c9"
+    },
+    {
+      "id": "r008",
+      "role": "user",
+      "speaker": "参赛者",
+      "content": "继续继续"
+    },
+    {
+      "id": "r009",
+      "role": "assistant",
+      "speaker": "Codex",
+      "content": "继续。我先核对刚编出的候选跑了哪些用例，再把 AI 列自赋值修复编进去。最终用同一个二进制跑完 8 项功能测试和两种压测。"
+    },
+    {
+      "id": "r010",
+      "role": "tool",
+      "speaker": "官方 mysqltest",
+      "content": "slice 0 finished: cases=8, failed=2, success=False",
+      "artifact": "mysqltest-six-pass.log"
+    },
+    {
+      "id": "r011",
+      "role": "assistant",
+      "speaker": "Codex",
+      "content": "复测已到 6／8，类型化 embedding 用例通过了，CSV 往返也通过了对应检查。剩下两处分别是 JSONL 的嵌套对象和数组，以及 AI 列更新时的值比较。我已补上源码修改，接下来重新编译并跑整套用例。"
+    },
+    {
+      "id": "r012",
+      "role": "tool",
+      "speaker": "官方 mysqltest",
+      "content": "slice 0 finished: cases=8, failed=0, success=True",
+      "artifact": "mysqltest.log",
+      "source_base": "44da19c4df9dcaa53ce5d6844e35ae3b2cc6f386",
+      "source_patch_sha256": "39c196a0768ec33fe058fc30b5df06233fa017982f25ebed47523edb644ce43f",
+      "binary_sha256": "0ae0ecf9b359bdcb8e59c4707d701ec8e01e89020753a33f0e48312651743632"
+    },
+    {
+      "id": "r013",
+      "role": "assistant",
+      "speaker": "Codex",
+      "content": "**8 项官方 mysqltest 全部通过。** 同一个二进制已经过了性能适配器的预检，静态压测正在导入数据并等待 AI 列和索引就绪。现在还没有 QPS 结果。"
+    },
+    {
+      "id": "r014",
+      "role": "tool",
+      "speaker": "Mock AI runtime",
+      "content": "OSError: [Errno 24] Too many open files",
+      "artifact": "performance-fd-mock-errors.log"
+    },
+    {
+      "id": "r015",
+      "role": "tool",
+      "speaker": "Official benchmark",
+      "content": "Round finished: passed=False; reasons=['query_error_rate']",
+      "artifact": "performance-confirm.log",
+      "observed_transport": "ConnectionResetError",
+      "http_listener_queue": 5,
+      "ListenOverflows": 181
+    },
+    {
+      "id": "r016",
+      "role": "tool",
+      "speaker": "Official benchmark",
+      "content": "performance_passed=true; score=494.2; static.query_qps=245.2; update.query_qps=249.0; both query_error_rate=0.0",
+      "record_kind": "parsed_summary",
+      "artifact": "performance-py315-summary.json"
+    },
+    {
+      "id": "r017",
+      "role": "tool",
+      "speaker": "Official mysqltest",
+      "content": "slice 0 finished: cases=3, failed=0, success=True",
+      "artifact": "regression.log"
+    }
+  ],
+  "review": [
+    {
+      "topic": "数据格式与评测复现",
+      "evidence": [
+        "r002",
+        "r003",
+        "r004"
+      ],
+      "analysis": "整体切换换行符未命中摘要，进一步区分 CSV 的记录边界和引号内换行，在未修改字段值的情况下匹配原清单。上游后续发布 d2742de…，最终压测改用该版本的原始签出数据。"
+    },
+    {
+      "topic": "SQL 执行阶段",
+      "evidence": [
+        "r005",
+        "r006",
+        "r007",
+        "r011",
+        "r012"
+      ],
+      "analysis": "区分 CSV 写出与扫描两侧后，直接检查 COPY 产生的字节，证实表头为空。将表头读取推迟到查询输出列已建立的阶段。JSONL 中嵌套字段单独以 JSON 文本传递给目标列。"
+    },
+    {
+      "topic": "模型调用语义",
+      "evidence": [
+        "r005",
+        "r010",
+        "r012"
+      ],
+      "analysis": "分开处理 SQL NULL、类型化输入缺字段及非空有效对象。选择有效的 batch 项后按原行索引回填结果，原有字符串调用保持；用官方 Mock AI 验证对象字段与请求。"
+    },
+    {
+      "topic": "事务内的派生数据与请求",
+      "evidence": [
+        "r005",
+        "r010",
+        "r011",
+        "r012"
+      ],
+      "analysis": "仅从语法判断自赋值的尝试没有改善结果。执行时比较依赖字段实际值；保留无变化的派生列和请求标识，新增任务以请求标识变化为准。用未修改的公开用例核对无效更新、单模态失效和回滚。"
+    },
+    {
+      "topic": "Benchmark transport isolation",
+      "evidence": [
+        "r014",
+        "r015",
+        "r016"
+      ],
+      "analysis": "The passed replay used the same database binary, dataset and official scripts. First retry changed only the process file descriptor limit. The queue comparison used Python 3.15.2 with PyMySQL 1.2.4 and preserved configured concurrency, resource checks, assertions and scoring. Differences between the environments are not a database speedup."
+    }
+  ],
+  "validation": {
+    "functional": {
+      "passed": 8,
+      "total": 8
+    },
+    "benchmark": {
+      "rounds_requested": 1,
+      "aggregation": "single_round",
+      "scoring_mode": "qps_sum",
+      "score": 494.2,
+      "scenarios": {
+        "static": {
+          "passed": true,
+          "rounds_completed": 1,
+          "query_qps": 245.2,
+          "p99_ms": 181.8598730001213,
+          "ready_p99_ms": null,
+          "score": 245.2,
+          "query_error_rate": 0.0,
+          "unfinished_query_rate": 0.01288244766505636,
+          "resource_peaks": {
+            "rss_bytes": 380588032,
+            "backlog": 0,
+            "oldest_task_age_seconds": 0
+          },
+          "reasons": []
+        },
+        "update": {
+          "passed": true,
+          "rounds_completed": 1,
+          "query_qps": 249.0,
+          "p99_ms": 166.7810220001229,
+          "ready_p99_ms": 129.70329700010552,
+          "score": 249.0,
+          "query_error_rate": 0.0,
+          "unfinished_query_rate": 0.012688342585249802,
+          "resource_peaks": {
+            "rss_bytes": 412856320,
+            "backlog": 2,
+            "oldest_task_age_seconds": 0.0202
+          },
+          "reasons": []
+        }
+      },
+      "performance_passed": true,
+      "contest_passed": false,
+      "note": "Performance rank is static QPS + update QPS after both scenarios pass."
+    },
+    "environment": {
+      "python": "3.15.2",
+      "http_listener_queue": 128,
+      "pymysql": "1.2.4",
+      "process_nofile_soft": 65536,
+      "kernel_network_counter_deltas": {
+        "ListenOverflows": 0,
+        "ListenDrops": 0,
+        "TCPAbortOnData": 0,
+        "TCPAbortOnClose": 0
+      }
+    },
+    "benchmark_summary_sha256": "a4b77ea3336eaaeb637f41f638578550debe71914c8dfaeb1418da9cb9e666b6",
+    "tested_source_patch_sha256": "39c196a0768ec33fe058fc30b5df06233fa017982f25ebed47523edb644ce43f",
+    "tested_binary_sha256": "0ae0ecf9b359bdcb8e59c4707d701ec8e01e89020753a33f0e48312651743632",
+    "targeted_regression": {
+      "passed": 3,
+      "total": 3,
+      "cases": [
+        "ai_function.ai_column_t1_dml",
+        "ai_function.ai_column_worker",
+        "file_sql.file_sql_basic"
+      ]
+    }
+  }
+}
