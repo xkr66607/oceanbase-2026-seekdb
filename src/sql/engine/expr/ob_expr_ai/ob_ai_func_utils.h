@@ -67,11 +67,14 @@ public:
                          common::ObArray<ObString> &contents,
                          common::ObIJsonBase *&config,
                          common::ObIJsonBase *&body) override;
-    static int build_body(ObIAllocator &allocator, ObString &model,
-                          ObIJsonBase *input_array, ObIJsonBase *config, ObIJsonBase *&body);
     virtual int parse_output(common::ObIAllocator &allocator,
                              common::ObIJsonBase *http_response,
                              common::ObIJsonBase *&result) override;
+    static int get_body_with_inputs(ObIAllocator &allocator,
+                                    ObString &model,
+                                    ObIJsonBase *input_array,
+                                    ObIJsonBase *config,
+                                    ObIJsonBase *&body);
   private:
     DISALLOW_COPY_AND_ASSIGN(ObOpenAIEmbed);
   };
@@ -369,12 +372,12 @@ public:
    int call_completion(ObString &prompt, ObIJsonBase *&config, ObString &result);
    int call_completion_vector(ObArray<ObString> &prompts, ObIJsonBase *&config, ObArray<ObString> &results);
    // dense_embedding
-   int call_dense_embedding(ObString &content, ObIJsonBase *&config, ObString &result,
-                            ObIJsonBase *typed_input = nullptr);
+   int call_dense_embedding(ObString &content, ObIJsonBase *&config, ObString &result);
    int call_dense_embedding_vector(ObArray<ObString> &contents, ObIJsonBase *&config, ObArray<ObString> &results);
-   int call_dense_embedding_vector_v2(ObArray<ObString> &contents, ObIJsonBase *&config,
+   int call_dense_embedding_vector_v2(ObArray<ObString> &contents,
+                                      ObIJsonBase *&config,
                                       ObArray<ObString> &results,
-                                      const ObIArray<ObIJsonBase *> *typed_inputs = nullptr);
+                                      ObIJsonBase *typed_inputs = nullptr);
    // rerank
    int call_rerank(ObString &query, ObIJsonBase *contents, ObIJsonBase *&results);
  private:
