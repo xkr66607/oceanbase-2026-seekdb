@@ -358,6 +358,51 @@ int ai_hex_digit_to_value(const char digit, uint8_t &value)
   return ret;
 }
 
+int compare_ai_update_column(ObEvalCtx &ctx,
+                             const ObUpdCtDef &ctdef,
+                             const uint64_t column_id,
+                             bool &changed)
+{
+  int ret = OB_SUCCESS;
+  changed = false;
+  if (is_ai_column_assigned(ctdef, column_id)) {
+    ObExpr *old_expr = NULL;
+    ObExpr *new_expr = NULL;
+    ObDatum *old_value = NULL;
+    ObDatum *new_value = NULL;
+    if (OB_FAIL(find_ai_row_expr(ctdef, ctdef.old_row_, column_id, old_expr))) {
+    } else if (OB_FAIL(find_ai_row_expr(ctdef, ctdef.new_row_, column_id, new_expr))) {
+    } else if (OB_FAIL(old_expr->eval(ctx, old_value))) {
+    } else if (OB_FAIL(new_expr->eval(ctx, new_value))) {
+    } else if (is_lob_storage(old_expr->datum_meta_.type_)
+               && !old_value->is_null() && !new_value->is_null()) {
+      // A LOB locator need not change when the referenced content changes.
+      changed = true;
+    } else {
+      changed = !ObDatum::binary_equal(*old_value, *new_value);
+    }
+  }
+  return ret;
+}
+
+int restore_ai_update_column(ObEvalCtx &ctx,
+                             const ObUpdCtDef &ctdef,
+                             const uint64_t column_id)
+{
+  int ret = OB_SUCCESS;
+  ObExpr *old_expr = NULL;
+  ObExpr *new_expr = NULL;
+  ObDatum *old_value = NULL;
+  if (OB_FAIL(find_ai_row_expr(ctdef, ctdef.old_row_, column_id, old_expr))) {
+  } else if (OB_FAIL(find_ai_row_expr(ctdef, ctdef.new_row_, column_id, new_expr))) {
+  } else if (OB_FAIL(old_expr->eval(ctx, old_value))) {
+  } else {
+    new_expr->locate_datum_for_write(ctx) = *old_value;
+    new_expr->get_eval_info(ctx).evaluated_ = true;
+  }
+  return ret;
+}
+
 int set_ai_row_datum(ObEvalCtx &eval_ctx,
                      const ObDMLBaseCtDef &dml_ctdef,
                      const ObExprPtrIArray &row,
@@ -443,6 +488,26 @@ int prepare_ai_column_row(ObTableModifyOp &op,
     LOG_WARN("AI DML table schema is null", K(ret));
   }
 
+  bool force_update = OB_SUCC(ret) && !is_insert
+      && OB_INVALID_ID != session->get_ai_column_backfill_column_id();
+  if (OB_SUCC(ret) && !is_insert && !force_update
+      && OB_FAIL(table_schema->has_before_update_row_trigger(*schema_guard, force_update))) {
+    LOG_WARN("failed to check trigger dependencies of AI update", K(ret));
+  }
+  if (!is_insert && !force_update && OB_SUCC(ret)) {
+    ObArray<uint64_t> rowkey_ids;
+    const ObUpdCtDef &upd_ctdef = static_cast<const ObUpdCtDef &>(dml_ctdef);
+    if (OB_FAIL(table_schema->get_rowkey_info().get_column_ids(rowkey_ids))) {
+      LOG_WARN("failed to get AI base rowkey columns", K(ret));
+    }
+    for (int64_t i = 0; OB_SUCC(ret) && !force_update && i < rowkey_ids.count(); ++i) {
+      if (OB_FAIL(compare_ai_update_column(op.get_eval_ctx(), upd_ctdef,
+                                           rowkey_ids.at(i), force_update))) {
+        LOG_WARN("failed to compare AI base rowkey", K(ret), K(i));
+      }
+    }
+  }
+
   for (int64_t i = 0; OB_SUCC(ret)
           && i < table_schema->get_ai_column_schema_count(); ++i) {
     const ObAIColumnSchema *ai_schema = table_schema->get_ai_column_schema_by_idx(i);
@@ -452,15 +517,35 @@ int prepare_ai_column_row(ObTableModifyOp &op,
       LOG_WARN("AI DML column schema is null", K(ret), K(i));
     } else if (!is_insert) {
       const ObUpdCtDef &upd_ctdef = static_cast<const ObUpdCtDef &>(dml_ctdef);
-      // The resolver adds the AI value column as an implicit assignment only
-      // when this derivation is invalidated.  This avoids re-deriving the same
-      // dependency decision independently in the execution engine.
-      affected = is_ai_column_assigned(upd_ctdef, ai_schema->get_column_id());
+      const bool assigned = is_ai_column_assigned(upd_ctdef, ai_schema->get_column_id());
+      if (assigned) {
+        const uint64_t backfill_column = session->get_ai_column_backfill_column_id();
+        affected = force_update && (OB_INVALID_ID == backfill_column
+                                    || backfill_column == ai_schema->get_column_id());
+        const ObIArray<uint64_t> &dependencies = ai_schema->get_dependency_column_ids();
+        for (int64_t j = 0; OB_SUCC(ret) && !force_update && !affected
+                && j < dependencies.count(); ++j) {
+          if (OB_FAIL(compare_ai_update_column(op.get_eval_ctx(), upd_ctdef,
+                                               dependencies.at(j), affected))) {
+            LOG_WARN("failed to compare assigned AI dependency", K(ret), K(j));
+          }
+        }
+        if (OB_SUCC(ret) && !affected) {
+          // Preserve the complete derived state for an equal-value UPDATE.
+          const uint64_t columns[] = {ai_schema->get_column_id(), ai_schema->get_state_column_id(),
+                                      ai_schema->get_request_column_id(),
+                                      ai_schema->get_result_spec_column_id()};
+          for (int64_t j = 0; OB_SUCC(ret) && j < ARRAYSIZEOF(columns); ++j) {
+            if (OB_FAIL(restore_ai_update_column(op.get_eval_ctx(), upd_ctdef, columns[j]))) {
+              LOG_WARN("failed to preserve unchanged AI column state", K(ret), K(j));
+            }
+          }
+        }
+      }
     }
     if (OB_SUCC(ret)
         && OB_INVALID_ID != session->get_ai_column_backfill_column_id()
-        && ai_schema->get_column_id()
-               != session->get_ai_column_backfill_column_id()) {
+        && ai_schema->get_column_id() != session->get_ai_column_backfill_column_id()) {
       affected = false;
     }
     if (OB_SUCC(ret) && affected
@@ -2771,9 +2856,13 @@ int process_ai_column_row_impl(ObDMLModifyRowNode &modify_row,
     }
     if (OB_SUCC(ret) && is_update) {
       const ObUpdCtDef &upd_ctdef = static_cast<const ObUpdCtDef &>(*dml_ctdef);
-      // The resolver marks an invalidated derivation by adding its otherwise
-      // non-writable AI result column as an implicit assignment.
-      affected = is_ai_column_assigned(upd_ctdef, ai_schema->get_column_id());
+      // Only an UPDATE that produced a new request should replace its task.
+      // The resolver also adds implicit assignments for equal-value updates.
+      if (is_ai_column_assigned(upd_ctdef, ai_schema->get_column_id())
+          && OB_FAIL(compare_ai_update_column(op->get_eval_ctx(), upd_ctdef,
+                                              ai_schema->get_request_column_id(), affected))) {
+        LOG_WARN("failed to compare AI request across update", K(ret), K(i));
+      }
     }
     if (OB_SUCC(ret)
         && OB_INVALID_ID != session->get_ai_column_backfill_column_id()
