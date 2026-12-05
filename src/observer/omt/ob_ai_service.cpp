@@ -66,13 +66,14 @@ static const char *AI_TASK_GMT_MODIFIED = "gmt_modified";
 struct ObAIWorkerTaskResult
 {
   ObAIWorkerTaskResult()
-      : column_id_(OB_INVALID_ID), stale_(false), schema_(NULL), retry_count_(0), eval_ret_(OB_SUCCESS), result_hex_()
+      : column_id_(OB_INVALID_ID), stale_(false), schema_(NULL), retry_count_(0), eval_ret_(OB_SUCCESS), result_is_null_(false), result_hex_()
   {}
   uint64_t column_id_;
   bool stale_;
   const schema::ObAIColumnSchema *schema_;
   int64_t retry_count_;
   int eval_ret_;
+  bool result_is_null_;
   ObString result_hex_;
   TO_STRING_KV(KP_(schema), K_(retry_count), K_(eval_ret),
                "result_hex_length", result_hex_.length());
@@ -547,7 +548,12 @@ int evaluate_ai_task(observer::ObInnerSQLConnection &conn,
     } else {
       ObString result_hex;
       if (OB_FAIL(result->get_varchar("__ai_result", result_hex))) {
-        LOG_WARN("failed to read AI result", K(ret));
+        if (OB_ERR_NULL_VALUE == ret) {
+          task.result_is_null_ = true;
+          ret = OB_SUCCESS;
+        } else {
+          LOG_WARN("failed to read AI result", K(ret));
+        }
       } else if (!is_ai_hex_value(result_hex)) {
         ret = OB_ERR_UNEXPECTED;
         LOG_WARN("AI result is not valid hex", K(ret), K(result_hex.length()));
@@ -758,12 +764,12 @@ int update_ai_results(observer::ObInnerSQLConnection &conn,
     } else if (OB_FAIL(append_ai_identifier(
                    update_sql, result_column->get_column_name_str()))) {
       LOG_WARN("failed to append AI result column", K(ret));
-    } else if (OB_SUCCESS == task.eval_ret_
+    } else if (OB_SUCCESS == task.eval_ret_ && !task.result_is_null_
                && OB_FAIL(update_sql.append_fmt(
                       " = CONVERT(X'%.*s' USING utf8mb4), ",
                       task.result_hex_.length(), task.result_hex_.ptr()))) {
       LOG_WARN("failed to append AI result value", K(ret));
-    } else if (OB_SUCCESS != task.eval_ret_
+    } else if ((OB_SUCCESS != task.eval_ret_ || task.result_is_null_)
                && OB_FAIL(update_sql.append(" = NULL, "))) {
       LOG_WARN("failed to append terminal AI null result", K(ret));
     } else if (OB_FAIL(append_ai_identifier(
@@ -803,8 +809,9 @@ int lock_ai_definition(observer::ObInnerSQLConnection &conn,
   ObISQLClient::ReadResult rows;
   sqlclient::ObMySQLResult *result = nullptr;
   int64_t version = 0;
+  int64_t schema_version = 0;
   current = false;
-  if (OB_FAIL(sql.assign_fmt("SELECT spec_version FROM oceanbase.%s WHERE table_id = %lu"
+  if (OB_FAIL(sql.assign_fmt("SELECT spec_version, schema_version FROM oceanbase.%s WHERE table_id = %lu"
                              " AND column_id = %lu FOR UPDATE", OB_ALL_AI_COLUMN_TNAME,
                              schema::ObSchemaUtils::get_extract_schema_id(definition.get_table_id()),
                              definition.get_column_id()))) {
@@ -816,8 +823,10 @@ int lock_ai_definition(observer::ObInnerSQLConnection &conn,
       ret = OB_SUCCESS;
     }
   } else if (OB_FAIL(result->get_int("spec_version", version))) {
+  } else if (OB_FAIL(result->get_int("schema_version", schema_version))) {
   } else {
-    current = version == definition.get_spec_version();
+    current = version == definition.get_spec_version()
+        && schema_version == definition.get_schema_version();
   }
   return ret;
 }
@@ -836,10 +845,23 @@ int writeback_ai_task_group(observer::ObInnerSQLConnection &conn,
     LOG_WARN("failed to start AI writeback transaction", K(ret));
   } else {
     ObSEArray<const ObAIWorkerTaskResult *, 4> current;
+    schema::ObSchemaGetterGuard live_guard;
+    const schema::ObTableSchema *live_table = NULL;
+    // The evaluation guard predates the model round trip. A same-name
+    // replacement can start again at the same spec version with a new ID.
+    if (OB_FAIL(GCTX.schema_service_->get_runtime_schema_guard_with_version_in_inner_table(live_guard))) {
+      LOG_WARN("failed to get live schema for AI writeback", K(ret), K(table_id));
+    } else if (OB_FAIL(live_guard.get_table_schema(table_id, live_table))) {
+      LOG_WARN("failed to load live AI base table", K(ret), K(table_id));
+    }
     for (int64_t i = 0; OB_SUCC(ret) && i < tasks.count(); ++i) {
       const ObAIWorkerTaskResult &task = tasks.at(i);
+      const schema::ObAIColumnSchema *live_column =
+          OB_ISNULL(live_table) ? NULL : live_table->get_ai_column_schema(task.column_id_);
       bool active = false;
-      if (!task.stale_ && OB_FAIL(lock_ai_definition(conn, *task.schema_, active))) {
+      if (!task.stale_ && OB_NOT_NULL(live_column)
+          && live_column->get_schema_version() == task.schema_->get_schema_version()
+          && OB_FAIL(lock_ai_definition(conn, *task.schema_, active))) {
         LOG_WARN("failed to lock AI definition", K(ret), K(task.column_id_));
       } else if (active && OB_FAIL(current.push_back(&task))) {
       }
