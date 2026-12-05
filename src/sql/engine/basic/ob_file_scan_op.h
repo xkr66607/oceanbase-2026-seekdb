@@ -91,8 +91,7 @@ private:
   int get_next_schema_row();
   int get_next_list_row();
   int project_cells();
-  int write_cell(const ObFileCell &cell, ObFileColumnType type,
-                 const ObExpr &expr, int64_t batch_idx, ObDatum &datum);
+  int write_cell(const ObFileCell &cell, ObFileColumnType type, ObDatum &datum);
   const ObFileScanSpec &file_spec() const
   { return static_cast<const ObFileScanSpec &>(spec_); }
 

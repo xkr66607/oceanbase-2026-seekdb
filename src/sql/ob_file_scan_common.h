@@ -51,7 +51,6 @@ enum class ObFileColumnType : int32_t
   VARCHAR,
   DATE,
   DATETIME,
-  JSON,
   INVALID
 };
 

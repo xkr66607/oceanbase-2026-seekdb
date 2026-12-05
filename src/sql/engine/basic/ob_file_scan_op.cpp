@@ -21,7 +21,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "query/engine/expr/ob_expr_lob_utils.h"
 #include "sql/engine/ob_exec_context.h"
 #include "sql/session/ob_sql_session_info.h"
 
@@ -259,7 +258,7 @@ int ObFileScanOp::project_cells()
       const ObFileCell &cell = cells_.at(column_idx);
       const ObFileColumnType type = static_cast<ObFileColumnType>(
         file_spec().file_column_types_.at(column_idx));
-      OZ (write_cell(cell, type, *expr, eval_ctx_.get_batch_idx(), datum));
+      OZ (write_cell(cell, type, datum));
       OX (expr->set_evaluated_projected(eval_ctx_));
     }
   }
@@ -268,8 +267,6 @@ int ObFileScanOp::project_cells()
 
 int ObFileScanOp::write_cell(const ObFileCell &cell,
                              const ObFileColumnType type,
-                             const ObExpr &expr,
-                             const int64_t batch_idx,
                              ObDatum &datum)
 {
   int ret = OB_SUCCESS;
@@ -285,11 +282,6 @@ int ObFileScanOp::write_cell(const ObFileCell &cell,
     datum.set_date(cell.date_value_);
   } else if (ObFileColumnType::DATETIME == type) {
     datum.set_datetime(cell.datetime_value_);
-  } else if (ObFileColumnType::JSON == type) {
-    ObEvalCtx::BatchInfoScopeGuard guard(eval_ctx_);
-    guard.set_batch_idx(batch_idx);
-    const ObString binary(static_cast<int32_t>(cell.string_value_.size()), cell.string_value_.data());
-    ret = ObTextStringHelper::string_to_templob_result(expr, eval_ctx_, datum, binary);
   } else if (ObFileColumnType::VARCHAR == type) {
     datum.set_string(cell.string_value_.data(), cell.string_value_.length());
   } else {
@@ -369,7 +361,7 @@ int ObFileScanOp::inner_get_next_batch(const int64_t max_row_cnt)
         } else if (OB_FAIL(write_cell(batch_cells_.at(row_idx).at(column_idx),
                                      static_cast<ObFileColumnType>(
                                        file_spec().file_column_types_.at(column_idx)),
-                                     *expr, row_idx, datums[row_idx]))) {
+                                     datums[row_idx]))) {
           LOG_WARN("failed to write file batch cell", K(ret), K(row_idx), K(column_idx));
         }
       }
