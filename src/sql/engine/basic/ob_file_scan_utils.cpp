@@ -142,6 +142,7 @@ struct ParsedValue
   ParsedValue() : type_(ObFileColumnType::NULL_TYPE), text_(), int_value_(0), double_value_(0), bool_value_(false) {}
   ObFileColumnType type_;
   std::string text_;
+  std::string json_binary_;
   int64_t int_value_;
   double double_value_;
   bool bool_value_;
@@ -523,7 +524,8 @@ std::string make_unique_column_name(const std::string &source_name,
   return candidate;
 }
 
-int json_node_to_value(const ObIJsonBase &node, ParsedValue &value)
+int json_node_to_value(ObIJsonBase &node, ObIAllocator &allocator,
+                       const bool materialize, ParsedValue &value)
 {
   int ret = OB_SUCCESS;
   value = ParsedValue();
@@ -586,9 +588,22 @@ int json_node_to_value(const ObIJsonBase &node, ParsedValue &value)
       break;
     }
     case ObJsonNodeType::J_ARRAY:
-    case ObJsonNodeType::J_OBJECT:
-      ret = OB_NOT_SUPPORTED;
+    case ObJsonNodeType::J_OBJECT: {
+      ObJsonBuffer text(&allocator);
+      ObString binary;
+      if (OB_FAIL(node.print(text, false))) {
+        LOG_WARN("failed to serialize nested JSON text", K(ret));
+      } else if (materialize && OB_FAIL(node.get_raw_binary(binary, &allocator))) {
+        LOG_WARN("failed to serialize nested JSON value", K(ret));
+      } else {
+        value.type_ = ObFileColumnType::JSON;
+        value.text_.assign(text.string().ptr(), text.string().length());
+        if (materialize) {
+          value.json_binary_.assign(binary.ptr(), binary.length());
+        }
+      }
       break;
+    }
     default:
       ret = OB_NOT_SUPPORTED;
       break;
@@ -596,7 +611,8 @@ int json_node_to_value(const ObIJsonBase &node, ParsedValue &value)
   return ret;
 }
 
-int parse_json_object(const std::string &line, std::vector<ParsedJsonField> &fields)
+int parse_json_object(const std::string &line, std::vector<ParsedJsonField> &fields,
+                      const bool materialize)
 {
   int ret = OB_SUCCESS;
   ObArenaAllocator allocator("FileJsonLine");
@@ -624,7 +640,7 @@ int parse_json_object(const std::string &line, std::vector<ParsedJsonField> &fie
         ret = OB_ERR_UNEXPECTED;
       } else {
         field.name_.assign(key.ptr(), key.length());
-        if (OB_FAIL(json_node_to_value(*child, field.value_))) {
+        if (OB_FAIL(json_node_to_value(*child, allocator, materialize, field.value_))) {
           LOG_WARN("unsupported jsonl field value", K(ret), K(key));
         } else {
           fields.push_back(field);
@@ -672,6 +688,9 @@ int convert_value(const ParsedValue &value, const ObFileColumnType target_type, 
       }
       case ObFileColumnType::VARCHAR:
         cell.string_value_ = value.text_;
+        break;
+      case ObFileColumnType::JSON:
+        cell.string_value_ = value.json_binary_;
         break;
       case ObFileColumnType::NULL_TYPE:
         cell.is_null_ = true;
@@ -793,7 +812,7 @@ int infer_jsonl_schema(const std::string &path,
       continue;
     }
     std::vector<ParsedJsonField> fields;
-    if (OB_FAIL(parse_json_object(line, fields))) {
+    if (OB_FAIL(parse_json_object(line, fields, false))) {
       LOG_WARN("failed to infer jsonl record", K(ret), K(row_count));
     } else {
       ++row_count;
@@ -1113,6 +1132,7 @@ const char *ObFileScanUtils::column_type_name(const ObFileColumnType type)
     case ObFileColumnType::VARCHAR: name = "VARCHAR"; break;
     case ObFileColumnType::DATE: name = "DATE"; break;
     case ObFileColumnType::DATETIME: name = "DATETIME"; break;
+    case ObFileColumnType::JSON: name = "JSON"; break;
     default: break;
   }
   return name;
@@ -1364,7 +1384,7 @@ int ObFileScanReader::get_next_jsonl_row(std::vector<ObFileCell> &cells)
   } else {
     std::vector<ParsedJsonField> fields;
     cells.assign(columns_.size(), ObFileCell());
-    if (OB_FAIL(parse_json_object(line, fields))) {
+    if (OB_FAIL(parse_json_object(line, fields, true))) {
       LOG_WARN("failed to parse jsonl row", K(ret), K(current_row_number_));
     } else {
       for (size_t field_idx = 0; OB_SUCC(ret) && field_idx < fields.size(); ++field_idx) {

@@ -6871,9 +6871,18 @@ int ObLogPlan::allocate_select_into_as_top(ObLogicalOperator *&old_top)
       select_into->set_escaped_cht(into_item->escaped_cht_);
       select_into->set_cs_type(into_item->cs_type_);
       select_into->set_external_properties(into_item->external_properties_);
-      if (OB_FAIL(select_into->set_copy_options(into_item->is_copy_, into_item->write_header_,
-                                                into_item->copy_nullstr_,
-                                                into_item->copy_header_names_))) {
+      ObSEArray<ObString, 16> header_names;
+      if (into_item->is_copy_ && into_item->write_header_) {
+        // Set queries acquire their output aliases after resolving the COPY clause.
+        for (int64_t i = 0; OB_SUCC(ret) && i < stmt->get_select_item_size(); ++i) {
+          if (OB_FAIL(header_names.push_back(stmt->get_select_item(i).alias_name_))) {
+            LOG_WARN("failed to collect COPY output alias", K(ret), K(i));
+          }
+        }
+      }
+      if (OB_FAIL(ret)) {
+      } else if (OB_FAIL(select_into->set_copy_options(into_item->is_copy_, into_item->write_header_,
+                                                      into_item->copy_nullstr_, header_names))) {
         LOG_WARN("failed to set COPY options", K(ret));
       } else {
         select_into->set_child(ObLogicalOperator::first_child, old_top);

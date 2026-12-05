@@ -3210,15 +3210,6 @@ int ObSelectResolver::resolve_copy_outfile(const ParseNode *node,
       LOG_WARN("failed to copy COPY null string", K(ret));
     }
   }
-  for (int64_t i = 0; OB_SUCC(ret) && i < select_stmt->get_select_item_size(); ++i) {
-    const SelectItem &select_item = select_stmt->get_select_item(i);
-    ObString header_name;
-    if (OB_FAIL(ob_write_string(*allocator_, select_item.alias_name_, header_name))) {
-      LOG_WARN("failed to copy COPY header name", K(ret), K(i));
-    } else if (OB_FAIL(into_item.copy_header_names_.push_back(header_name))) {
-      LOG_WARN("failed to append COPY header name", K(ret), K(i));
-    }
-  }
   return ret;
 }
 
